@@ -106,6 +106,13 @@
 
   body {
     caret-color: rgb(var(--sign));
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  code, pre {
+    word-break: normal;
+    overflow-wrap: anywhere;
   }
 
   ::selection {
