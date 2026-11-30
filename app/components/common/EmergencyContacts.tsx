@@ -39,7 +39,7 @@ export function EmergencyContacts() {
               <span className="led-text tabular text-[1.6rem] leading-none">
                 {contact.number}
               </span>
-              <span className="text-[0.72rem] leading-snug text-[#e4dad4]">{contact.label}</span>
+              <span className="text-xs leading-snug text-[#e4dad4]">{contact.label}</span>
             </a>
           </li>
         ))}

@@ -124,7 +124,7 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
                   {articleLabel && ` ${articleLabel}`}
                 </span>
                 {data.verified ? (
-                  <span className="stamp animate-stamp inline-flex shrink-0 items-center gap-1 px-2 py-0.5 font-sign text-[0.7rem] font-extrabold text-ok">
+                  <span className="stamp animate-stamp inline-flex shrink-0 items-center gap-1 px-2 py-0.5 font-sign text-xs font-extrabold text-ok">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3" aria-hidden="true">
                       <path fillRule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
                     </svg>
@@ -132,7 +132,7 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
                   </span>
                 ) : (
                   <span
-                    className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-dashed border-warn/70 bg-warn-tint px-2 py-0.5 font-sign text-[0.7rem] font-bold text-warn"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-dashed border-warn/70 bg-warn-tint px-2 py-0.5 font-sign text-xs font-bold text-warn"
                     title="공식 원문과 자동 대조가 아직 완료되지 않았습니다. 아래 원문을 직접 확인하세요."
                   >
                     <svg
@@ -159,7 +159,7 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
                   href={data.externalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="ml-auto inline-flex items-center gap-1 rounded-[3px] border border-sign px-2.5 py-1 font-sign text-xs font-bold text-sign transition-colors hover:bg-sign hover:text-sign-ink"
+                  className="ml-auto inline-flex min-h-11 items-center gap-1 rounded-[3px] border border-sign px-2.5 py-1 font-sign text-xs font-bold text-sign transition-colors hover:bg-sign hover:text-sign-ink"
                 >
                   law.go.kr에서 보기
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" className="h-2.5 w-2.5" aria-hidden="true">

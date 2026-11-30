@@ -82,7 +82,7 @@ export function MessageList({ events, isStreaming }: MessageListProps) {
           return null;
         })}
         {isStreaming && last?.type !== 'tool_call' && !(last?.type === 'message' && last.role === 'assistant') && (
-          <div className="flex items-center gap-2.5 py-1 pl-1 text-[0.8rem] text-ink-3 animate-settle">
+          <div className="flex items-center gap-2.5 py-1 pl-1 text-xs text-ink-3 animate-settle">
             <span aria-hidden="true" className="h-4 w-0.5 rounded-full bg-led animate-caret" />
             답변 작성 중...
           </div>

@@ -383,7 +383,7 @@ export function ChatContainer({
                 <button
                   type="button"
                   onClick={handleRetry}
-                  className="flex items-center gap-1.5 rounded-chip border border-rule-strong bg-paper px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:border-ink-3 hover:bg-paper-2"
+                  className="flex min-h-11 items-center gap-1.5 rounded-chip border border-rule-strong bg-paper px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:border-ink-3 hover:bg-paper-2"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true">
                     <path fillRule="evenodd" d="M13.836 2.477a.75.75 0 0 1 .75.75v3.182a.75.75 0 0 1-.75.75h-3.182a.75.75 0 0 1 0-1.5h1.37l-.84-.841a4.5 4.5 0 0 0-7.08.932.75.75 0 0 1-1.3-.75 6 6 0 0 1 9.44-1.242l.842.84V3.227a.75.75 0 0 1 .75-.75Zm-.911 7.5a.75.75 0 0 1 .288 1.022 6 6 0 0 1-9.44 1.241l-.84-.84v1.37a.75.75 0 0 1-1.5 0V9.591a.75.75 0 0 1 .75-.75h3.181a.75.75 0 0 1 0 1.5h-1.37l.841.84a4.5 4.5 0 0 0 7.08-.932.75.75 0 0 1 1.01-.289Z" clipRule="evenodd" />
@@ -412,7 +412,7 @@ export function ChatContainer({
               <button
                 type="button"
                 onClick={() => setPendingDocument(null)}
-                className="ml-auto grid h-6 w-6 shrink-0 place-items-center rounded-chip text-ink-3 transition-colors hover:bg-paper hover:text-error"
+                className="-my-2.5 ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-chip text-ink-3 transition-colors hover:bg-paper hover:text-error"
                 title="문서 제거"
                 aria-label="첨부 문서 제거"
               >

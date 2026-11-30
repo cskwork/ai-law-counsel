@@ -32,7 +32,7 @@ const markdownComponents: Components = {
     </h3>
   ),
   blockquote: ({ children }) => (
-    <blockquote className="my-4 rounded-[4px] border border-rule bg-paper-2 px-4 py-2.5 text-[0.93rem] not-italic text-ink-2 [&>p]:my-1">
+    <blockquote className="my-4 rounded-[4px] border border-rule bg-paper-2 px-4 py-2.5 text-base not-italic text-ink-2 [&>p]:my-1">
       {children}
     </blockquote>
   ),
@@ -130,7 +130,7 @@ export function MessageBubble({ role, content, ticketNo }: MessageBubbleProps) {
           prose-li:my-0.5 prose-li:leading-[1.8] prose-li:text-ink-2 prose-li:marker:text-ink-3
           prose-ol:my-2.5 prose-ul:my-2.5
           prose-strong:font-bold prose-strong:text-ink
-          prose-code:rounded-chip prose-code:bg-paper-2 prose-code:px-1.5 prose-code:py-0.5 prose-code:text-[0.85em] prose-code:font-normal prose-code:text-ink prose-code:before:content-none prose-code:after:content-none
+          prose-code:rounded-chip prose-code:bg-paper-2 prose-code:px-1.5 prose-code:py-0.5 prose-code:text-[0.875em] prose-code:font-normal prose-code:text-ink prose-code:before:content-none prose-code:after:content-none
           prose-pre:my-3 prose-pre:rounded-[4px] prose-pre:bg-ink prose-pre:text-paper
         ">
           <ReactMarkdown urlTransform={citeAwareUrlTransform} remarkPlugins={[remarkGfm]} components={markdownComponents}>{sanitizeContent(content)}</ReactMarkdown>

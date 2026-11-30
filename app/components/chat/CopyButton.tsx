@@ -31,7 +31,7 @@ export function CopyButton({ content }: CopyButtonProps) {
     <button
       type="button"
       onClick={handleCopy}
-      className="grid h-7 w-7 place-items-center rounded-chip text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink"
+      className="grid h-11 w-11 place-items-center rounded-chip text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink"
       title={copied ? '복사됨' : '복사'}
       aria-label={copied ? '복사됨' : '복사'}
     >

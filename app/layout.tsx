@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
 import { Gothic_A1, Noto_Sans_KR, DotGothic16 } from 'next/font/google';
 import './globals.css';
 import { THEME_INIT_SCRIPT } from '@/lib/theme';
@@ -76,6 +77,9 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // middleware.ts가 요청마다 만든 CSP nonce
+  const nonce = headers().get('x-nonce') ?? undefined;
+
   return (
     <html
       lang="ko"
@@ -84,7 +88,7 @@ export default function RootLayout({
     >
       <head>
         {/* 첫 페인트 전에 저장된/시스템 테마 적용 (깜빡임 방지) */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-[100dvh] bg-ground text-ink font-body antialiased">
         {children}

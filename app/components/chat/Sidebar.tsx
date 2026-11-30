@@ -104,7 +104,7 @@ export function Sidebar({
             type="button"
             onClick={onNew}
             disabled={disabled}
-            className="flex h-9 items-center gap-2 rounded-[3px] bg-sign-ink px-3 font-sign text-sm font-bold text-sign transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-11 items-center gap-2 rounded-[3px] bg-sign-ink px-3 font-sign text-sm font-bold text-sign transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-3.5 w-3.5" aria-hidden="true">
               <path strokeLinecap="round" d="M8 3v10M3 8h10" />
@@ -114,7 +114,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onClose}
-            className="grid h-9 w-9 place-items-center rounded-[3px] text-sign-ink-2 transition-colors hover:bg-sign-ink/10 hover:text-sign-ink"
+            className="grid h-11 w-11 place-items-center rounded-[3px] text-sign-ink-2 transition-colors hover:bg-sign-ink/10 hover:text-sign-ink"
             title="사이드바 닫기"
             aria-label="대화 목록 닫기"
           >
@@ -144,13 +144,13 @@ export function Sidebar({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="대화 검색"
               autoComplete="off"
-              className="h-9 w-full rounded-[3px] border border-rule-strong bg-paper pl-8 pr-8 text-sm text-ink placeholder:text-ink-3 focus:border-sign focus:outline-none focus:ring-2 focus:ring-sign/25"
+              className="h-12 w-full rounded-[3px] border border-rule-strong bg-paper pl-8 pr-12 text-sm text-ink placeholder:text-ink-3 focus:border-sign focus:outline-none focus:ring-2 focus:ring-sign/25"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-[3px] text-ink-3 hover:text-ink"
+                className="absolute right-0.5 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-[3px] text-ink-3 hover:text-ink"
                 aria-label="검색어 지우기"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3 w-3" aria-hidden="true">
@@ -209,7 +209,7 @@ export function Sidebar({
                       type="button"
                       onClick={() => onDelete(conv.id)}
                       disabled={disabled && active}
-                      className="mr-1 grid w-8 shrink-0 place-items-center self-center rounded-[3px] py-1.5 text-ink-3 transition-[opacity,color,background-color] hover:bg-error-tint hover:text-error focus-visible:opacity-100 disabled:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+                      className="mr-1 grid min-h-11 w-11 shrink-0 place-items-center self-center rounded-[3px] text-ink-3 transition-[opacity,color,background-color] hover:bg-error-tint hover:text-error focus-visible:opacity-100 disabled:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
                       title="삭제"
                       aria-label={`"${conv.title}" 대화 삭제`}
                     >
@@ -237,7 +237,7 @@ export function Sidebar({
                     type="button"
                     onClick={handleConfirmDeleteAll}
                     disabled={disabled}
-                    className="flex-1 rounded-[3px] bg-error px-3 py-1.5 font-sign text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="min-h-11 flex-1 rounded-[3px] bg-error px-3 py-1.5 font-sign text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     모두 삭제
                   </button>
@@ -245,7 +245,7 @@ export function Sidebar({
                     type="button"
                     onClick={() => setConfirmingDeleteAll(false)}
                     autoFocus
-                    className="flex-1 rounded-[3px] border border-rule-strong bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:bg-paper-2"
+                    className="min-h-11 flex-1 rounded-[3px] border border-rule-strong bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:bg-paper-2"
                   >
                     취소
                   </button>
@@ -256,7 +256,7 @@ export function Sidebar({
                 type="button"
                 onClick={() => setConfirmingDeleteAll(true)}
                 disabled={disabled}
-                className="flex w-full items-center justify-center gap-2 rounded-[3px] px-3 py-2 text-xs text-ink-3 transition-colors hover:bg-error-tint hover:text-error disabled:opacity-50"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[3px] px-3 py-2 text-xs text-ink-3 transition-colors hover:bg-error-tint hover:text-error disabled:opacity-50"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="h-3.5 w-3.5" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d={TRASH_PATH} />

@@ -21,11 +21,11 @@ export function ToolCallIndicator({ toolName, status, summary }: ToolCallIndicat
   const done = status === 'done';
 
   return (
-    <div className="flex items-center gap-2.5 py-1 pl-1 text-[0.8rem] animate-settle">
+    <div className="flex items-center gap-2.5 py-1 pl-1 text-xs animate-settle">
       <span aria-hidden="true" className={`h-1.5 w-5 shrink-0 rounded-full ${WAY_DOT[way]} ${done ? '' : 'opacity-60'}`} />
       <span className={`font-sign font-bold ${done ? 'text-ink' : 'text-ink-2'}`}>{label}</span>
       {done ? (
-        <span className="stamp animate-stamp inline-block px-1.5 py-px font-sign text-[0.68rem] font-extrabold leading-tight text-ok">
+        <span className="stamp animate-stamp inline-block px-1.5 py-px font-sign text-xs font-extrabold leading-tight text-ok">
           완료
         </span>
       ) : (

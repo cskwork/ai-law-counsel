@@ -111,18 +111,15 @@ export class LawApiClient {
   /**
    * URL에서 XML을 가져와 파싱 (타임아웃 + 재시도 포함)
    * 4xx(클라이언트 오류)는 재시도하지 않고 즉시 throw,
-   * 네트워크 오류/타임아웃(AbortError)/5xx만 최대 2시도, 시도 간 300ms 백오프
+   * 네트워크 오류/타임아웃(TimeoutError)/5xx만 최대 2시도, 시도 간 300ms 백오프
    */
   async fetchAndParse(url: string): Promise<Record<string, unknown>> {
     let lastError: unknown;
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
       try {
         const response = await fetch(url, {
-          signal: controller.signal,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
           headers: {
             Accept: 'application/xml, text/xml;q=0.9, */*;q=0.8',
           },
@@ -144,10 +141,8 @@ export class LawApiClient {
         if (error instanceof NonRetryableError) {
           throw error.cause;
         }
-        // 네트워크 오류/AbortError(타임아웃)/5xx만 이 경로로 들어와 재시도 대상이 됨
+        // 네트워크 오류/TimeoutError(타임아웃)/5xx만 이 경로로 들어와 재시도 대상이 됨
         lastError = error;
-      } finally {
-        clearTimeout(timeoutId);
       }
 
       // 마지막 시도가 아니면 백오프 후 재시도

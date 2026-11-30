@@ -17,7 +17,7 @@ export function SourcesFooter({ sources }: SourcesFooterProps) {
   return (
     <section aria-label="참조 출처" className="animate-settle">
       <div className="rounded-[4px] border border-rule bg-paper-2 px-4 py-3 sm:px-5">
-        <h3 className="mb-2 flex items-baseline gap-2 font-sign text-[0.8rem] font-bold text-ink">
+        <h3 className="mb-2 flex items-baseline gap-2 font-sign text-xs font-bold text-ink">
           참조 출처
           <span className="tabular font-body text-xs font-normal text-ink-3">{sources.length}건</span>
         </h3>
@@ -25,7 +25,7 @@ export function SourcesFooter({ sources }: SourcesFooterProps) {
           {sources.map((source) => {
             const config = TYPE_CONFIG[source.type];
             return (
-              <li key={`${source.type}:${source.identifier}`} className="flex items-start gap-3 py-2 text-[0.83rem]">
+              <li key={`${source.type}:${source.identifier}`} className="flex items-start gap-3 py-2 text-xs">
                 <span className={`flex w-16 shrink-0 items-center gap-1.5 pt-0.5 text-xs font-bold ${config.textClass}`}>
                   <span aria-hidden="true" className={`h-1.5 w-3 rounded-full ${config.lineClass}`} />
                   {config.label}

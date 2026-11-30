@@ -135,7 +135,7 @@ export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
         onClick={openFileDialog}
         onKeyDown={handleKeyDown}
         className={`
-          flex min-h-[2.5rem] cursor-pointer items-center justify-center gap-2 rounded-[4px] border border-dashed px-3 py-2 text-[0.8rem] transition-colors
+          flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[4px] border border-dashed px-3 py-2 text-xs transition-colors
           ${dragOver
             ? 'border-way-law bg-way-law-tint text-ink'
             : 'border-rule-strong bg-paper-2 text-ink-2 hover:border-ink-3 hover:bg-paper'}

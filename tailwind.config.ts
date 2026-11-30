@@ -12,6 +12,10 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // DESIGN.md 글자 하한: 0.875rem(14px). Tailwind 기본 text-xs(0.75rem)를 하한으로 올림
+      fontSize: {
+        xs: ['0.875rem', { lineHeight: '1.25rem' }],
+      },
       fontFamily: {
         sign: ['var(--font-sign)'],
         body: ['var(--font-body)'],
