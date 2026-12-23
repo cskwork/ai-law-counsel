@@ -16,6 +16,16 @@ describe('get-public-law-article', () => {
     );
   });
 
+  it('iframe이 없는 페이지에서는 숨은 입력값으로 본문 주소를 만들어야 한다', () => {
+    const html = `
+      <input type="hidden" id="frm_lsiSeq" name="lsiSeq" value="273629" />
+      <input type="hidden" id="frm_efYdStart" name="efYdStart" value="" />
+      <input type="hidden" id="frm_efYd" name="efYd" value="20260910" />
+    `;
+    expect(__testables.extractBodySource(html)).toBe('/LSW//lsInfoP.do?lsiSeq=273629&efYd=20260910');
+    expect(__testables.extractBodySource('<html></html>')).toBeUndefined();
+  });
+
   it('iframe src로 공개 본문 URL을 구성해야 한다', () => {
     const url = __testables.buildPublicBodyUrl(
       '민법',
@@ -54,6 +64,14 @@ describe('get-public-law-article', () => {
     expect(text).toBe(
       '불법행위의 내용\n고의 또는 과실로 인한 위법행위로 타인에게 손해를 가한 자는 그 손해를 배상할 책임이 있다.\n② 후속 단락 예시',
     );
+  });
+
+  it('조문 뒤에 이어지는 다음 장 제목은 빼야 한다', () => {
+    const sectionHtml = `
+      <p class="pty1_p4"><label> 제3조(일방적 상행위) </label> 전원에 대하여 본법을 적용한다. </p>
+      <p class="gtit">제2장 상인</p>
+    `;
+    expect(__testables.extractArticleText(sectionHtml, '제3조')).toBe('일방적 상행위\n전원에 대하여 본법을 적용한다.');
   });
 
   it('HTML 엔티티와 태그를 일반 텍스트로 정리해야 한다', () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef } from 'react';
+import { useFileDrop } from '@/app/hooks/useFileDrop';
 import { MAX_FILE_SIZE, SUPPORTED_FILE_TYPES } from '@/lib/constants';
 
 /** 업로드 결과 데이터 (upload API의 data를 그대로 전달받음) */
@@ -38,7 +39,6 @@ function formatSize(bytes: number): string {
 export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const processFile = useCallback(async (file: File) => {
@@ -72,7 +72,7 @@ export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
       const body = await response.json();
 
       if (!response.ok || !body.success) {
-        setError(body.error ?? '업로드에 실패했습니다.');
+        setError(body.error ?? '파일을 올리지 못했습니다. 다시 시도해 주세요.');
         return;
       }
 
@@ -91,21 +91,7 @@ export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
     if (inputRef.current) inputRef.current.value = '';
   }, [processFile]);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) processFile(file);
-  }, [processFile]);
-
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(true);
-  }, []);
-
-  const handleDragLeave = useCallback(() => {
-    setDragOver(false);
-  }, []);
+  const dragOver = useFileDrop(processFile, !disabled && !uploading);
 
   // 드롭존 열기 (클릭/키보드 공용)
   const openFileDialog = useCallback(() => {
@@ -122,23 +108,20 @@ export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
   }, [openFileDialog]);
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="min-w-0">
       <div
         role="button"
         tabIndex={0}
         aria-label="문서 업로드: PDF, DOCX, TXT 파일을 끌어놓거나 클릭 또는 Enter 키로 선택하세요"
         aria-busy={uploading}
         aria-disabled={disabled || uploading}
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
         onClick={openFileDialog}
         onKeyDown={handleKeyDown}
         className={`
-          flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[4px] border border-dashed px-3 py-2 text-xs transition-colors
+          inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-chip border border-dashed px-2.5 py-1.5 text-xs transition-colors
           ${dragOver
             ? 'border-way-law bg-way-law-tint text-ink'
-            : 'border-rule-strong bg-paper-2 text-ink-2 hover:border-ink-3 hover:bg-paper'}
+            : 'border-transparent text-ink-2 hover:border-rule-strong hover:bg-paper-2'}
           ${(disabled || uploading) ? 'cursor-not-allowed opacity-50' : ''}
         `}
       >
@@ -163,14 +146,14 @@ export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 10.5V2.5M5 5.5l3-3 3 3M2.5 10v2.25c0 .69.56 1.25 1.25 1.25h8.5c.69 0 1.25-.56 1.25-1.25V10" />
             </svg>
-            <span className="text-center">
-              <span className="font-sign font-bold tracking-wide text-ink">PDF, DOCX, TXT</span> 파일을 여기에 끌어놓거나 클릭하세요
-            </span>
+            <span className="font-sign font-bold text-ink">PDF, DOCX, TXT</span>
+            <span className="sm:hidden">첨부</span>
+            <span className="hidden truncate sm:inline">파일을 여기에 끌어놓거나 클릭하세요</span>
           </>
         )}
       </div>
       {error && (
-        <p role="alert" className="px-1 text-xs text-error">{error}</p>
+        <p role="alert" className="px-2.5 pb-1.5 text-xs text-error">{error}</p>
       )}
     </div>
   );

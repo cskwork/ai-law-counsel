@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+/** 3001번 포트를 쓸 수 없을 때 E2E_PORT로 바꾼다 */
+const PORT = process.env.E2E_PORT ?? '3001';
+const BASE_URL = `http://localhost:${PORT}`;
+
 export default defineConfig({
   testDir: './tests/e2e',
   testMatch: '*.e2e.ts',
@@ -9,12 +13,12 @@ export default defineConfig({
   workers: 1,
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
-    baseURL: 'http://localhost:3001',
+    baseURL: BASE_URL,
     trace: 'on-first-retry',
   },
   webServer: {
-    command: 'npx next dev -p 3001',
-    url: 'http://localhost:3001',
+    command: `npx next dev -p ${PORT}`,
+    url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },

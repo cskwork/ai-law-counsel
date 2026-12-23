@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
+import { KOREAN_PDF_TEXT, buildKoreanPdf, buildPdf } from '../helpers/minimal-pdf';
 import path from 'path';
 import fs from 'fs';
 
@@ -99,36 +100,43 @@ test.describe('POST /api/upload', () => {
     expect(body.success).toBe(false);
   });
 
-  test('PDF 업로드 시 200 응답 및 텍스트를 추출해야 한다', async ({ request }) => {
-    // 최소한의 유효 PDF 생성
-    const minimalPdf = Buffer.from(
-      '%PDF-1.0\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n' +
-      '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
-      '3 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R/Resources<<>>>>endobj\n' +
-      'xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n' +
-      'trailer<</Size 4/Root 1 0 R>>\nstartxref\n206\n%%EOF',
-    );
-
-    const response = await request.post('/api/upload', {
-      multipart: {
-        file: {
-          name: 'test.pdf',
-          mimeType: 'application/pdf',
-          buffer: minimalPdf,
-        },
-      },
+  const uploadPdf = (request: APIRequestContext, buffer: Buffer) =>
+    request.post('/api/upload', {
+      multipart: { file: { name: 'test.pdf', mimeType: 'application/pdf', buffer } },
     });
 
-    // pdf-parse가 이 최소 PDF를 처리할 수 있는지에 따라 200 또는 500
-    // 핵심: 서버가 크래시 없이 응답한다
-    expect([200, 500]).toContain(response.status());
+  test('PDF 업로드 시 200 응답 및 텍스트를 추출해야 한다', async ({ request }) => {
+    const response = await uploadPdf(request, buildPdf('Lease deposit 100'));
 
+    expect(response.status()).toBe(200);
     const body = await response.json();
-    if (response.status() === 200) {
-      expect(body.success).toBe(true);
-      expect(body.data.fileType).toBe('pdf');
-    } else {
-      expect(body.success).toBe(false);
-    }
+    expect(body.success).toBe(true);
+    expect(body.data.fileType).toBe('pdf');
+    expect(body.data.extractedText).toBe('Lease deposit 100');
+  });
+
+  for (const encoding of ['KSCms-UHC-H', 'Identity-H'] as const) {
+    test(`ToUnicode 표가 없는 한글 PDF(${encoding})의 글자를 빠뜨리지 않아야 한다`, async ({ request }) => {
+      const response = await uploadPdf(request, buildKoreanPdf(encoding));
+
+      expect(response.status()).toBe(200);
+      expect((await response.json()).data.extractedText).toBe(KOREAN_PDF_TEXT);
+    });
+  }
+
+  test('손상된 파일은 422와 이유로 거부해야 한다', async ({ request }) => {
+    const response = await uploadPdf(request, Buffer.from('not a pdf'));
+
+    expect(response.status()).toBe(422);
+    expect((await response.json()).error).toContain('파일을 읽지 못했습니다');
+  });
+
+  test('글자가 없는 PDF(스캔 이미지)는 이유와 함께 거부해야 한다', async ({ request }) => {
+    const response = await uploadPdf(request, buildPdf(''));
+
+    expect(response.status()).toBe(422);
+    const body = await response.json();
+    expect(body.success).toBe(false);
+    expect(body.error).toContain('글자를 찾지 못했습니다');
   });
 });

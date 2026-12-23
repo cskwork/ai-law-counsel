@@ -1,3 +1,5 @@
+import { ClientDisconnectedError } from '@/lib/chat/errors';
+
 /** 출처 항목 */
 export interface SourceItem {
   type: 'law' | 'precedent' | 'admin_rule';
@@ -35,10 +37,14 @@ export function createSSEStream(): {
 } {
   const encoder = new TextEncoder();
   let controller: ReadableStreamDefaultController<Uint8Array>;
+  let disconnected = false;
 
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
       controller = c;
+    },
+    cancel() {
+      disconnected = true;
     },
   });
 
@@ -46,10 +52,11 @@ export function createSSEStream(): {
     stream,
     writer: {
       write(event: SSEEvent) {
+        if (disconnected) throw new ClientDisconnectedError();
         controller.enqueue(encoder.encode(encodeSSE(event)));
       },
       close() {
-        controller.close();
+        if (!disconnected) controller.close();
       },
     },
   };

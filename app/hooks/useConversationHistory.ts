@@ -1,172 +1,138 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
-import type { StoredConversation, Message } from '@/app/types/conversation';
-import type { ChatEvent } from '@/app/components/chat/MessageList';
+import { useCallback, useEffect, useState } from 'react';
+import type { Message, StoredConversation } from '@/app/types/conversation';
+import type { ChatEvent } from '@/lib/chat/thread';
+import {
+  CONVERSATIONS_KEY,
+  MAX_CONVERSATIONS,
+  clearConversations,
+  loadConversations,
+  updateConversations,
+  upsertConversation,
+} from '@/lib/chat/conversation-store';
 
-const STORAGE_KEY = 'law-counsel-conversations';
-const MAX_CONVERSATIONS = 50;
-const MAX_TITLE_LENGTH = 50;
+/** 새로고침해도 보던 대화를 다시 열기 위한 키 (탭마다 따로 기억) */
+const ACTIVE_KEY = 'law-counsel-active-conversation';
 
-// localStorage에서 대화 목록 로드 (updatedAt 내림차순 정렬)
-function loadConversations(): StoredConversation[] {
-  if (typeof window === 'undefined') return [];
+/** damaged: 읽지 못한 기록이 있었음, unsaved: 저장 공간이 없거나 저장이 막혀 있음 */
+export type HistoryProblem = 'damaged' | 'unsaved';
+
+const blockedStorage: Storage = {
+  length: 0,
+  clear: () => undefined,
+  key: () => null,
+  getItem: () => null,
+  removeItem: () => undefined,
+  setItem: () => {
+    throw new Error('저장소를 사용할 수 없습니다');
+  },
+};
+
+/** 쿠키 차단 설정에서는 저장소에 접근하는 것만으로 예외가 난다 */
+function browserStorage(kind: 'localStorage' | 'sessionStorage'): Storage {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: StoredConversation[] = JSON.parse(raw);
-    return parsed.sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-    );
+    return window[kind];
   } catch {
-    return [];
+    return blockedStorage;
   }
 }
 
-// localStorage에 대화 목록 저장 (QuotaExceededError 처리 포함)
-function persistConversations(conversations: StoredConversation[]): void {
+function rememberActive(id: string | null): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-      // 80%까지 트리밍 후 재시도
-      const trimmed = conversations.slice(0, Math.floor(MAX_CONVERSATIONS * 0.8));
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-      } catch {
-        // 최후 수단: 전체 삭제
-        localStorage.removeItem(STORAGE_KEY);
-      }
-    }
+    if (id) browserStorage('sessionStorage').setItem(ACTIVE_KEY, id);
+    else browserStorage('sessionStorage').removeItem(ACTIVE_KEY);
+  } catch {
+    // 기억하지 못해도 대화 목록에서 다시 열 수 있다
   }
-}
-
-// 첫 사용자 메시지에서 제목 추출
-function extractTitle(messages: Message[]): string {
-  const firstUserMessage = messages.find((m) => m.role === 'user');
-  if (!firstUserMessage) return '새 대화';
-  const title = firstUserMessage.content.trim();
-  return title.length > MAX_TITLE_LENGTH
-    ? title.slice(0, MAX_TITLE_LENGTH) + '...'
-    : title;
 }
 
 export interface UseConversationHistoryReturn {
   conversations: StoredConversation[];
   activeId: string | null;
-  createNew: () => string;
+  /** 저장소를 읽었는지 (첫 화면을 그려도 되는지) */
+  ready: boolean;
+  problem: HistoryProblem | null;
   save: (id: string, messages: Message[], events: ChatEvent[]) => void;
   load: (id: string) => StoredConversation | null;
   remove: (id: string) => void;
+  /** 방금 지운 대화를 원래 자리로 되돌린다 */
+  restore: (conversation: StoredConversation) => void;
   removeAll: () => void;
   setActiveId: (id: string | null) => void;
 }
 
-export function useConversationHistory(): UseConversationHistoryReturn {
+/** @param resume 이 탭에서 보던 대화를 이어서 열지 여부 */
+export function useConversationHistory(resume = true): UseConversationHistoryReturn {
   const [conversations, setConversations] = useState<StoredConversation[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeId, setActiveIdState] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [problem, setProblem] = useState<HistoryProblem | null>(null);
 
-  // hydration 이후 localStorage에서 대화 목록 로드
+  // hydration 이후 저장소에서 복원
   useEffect(() => {
-    setConversations(loadConversations());
-  }, []);
+    const loaded = loadConversations(browserStorage('localStorage'));
+    setConversations(loaded.conversations);
+    if (loaded.damaged) setProblem('damaged');
+    if (resume) {
+      const previous = browserStorage('sessionStorage').getItem(ACTIVE_KEY);
+      if (loaded.conversations.some((item) => item.id === previous)) setActiveIdState(previous);
+    }
+    setReady(true);
+  }, [resume]);
 
-  const createNew = useCallback((): string => {
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    const newConversation: StoredConversation = {
-      id,
-      title: '새 대화',
-      createdAt: now,
-      updatedAt: now,
-      messages: [],
-      events: [],
+  // 다른 탭에서 바뀐 목록을 따라간다
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== CONVERSATIONS_KEY && event.key !== null) return;
+      setConversations(loadConversations(browserStorage('localStorage')).conversations);
     };
-
-    setConversations((prev) => {
-      const updated = [newConversation, ...prev].slice(0, MAX_CONVERSATIONS);
-      persistConversations(updated);
-      return updated;
-    });
-    setActiveId(id);
-    return id;
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
-  const save = useCallback((id: string, messages: Message[], events: ChatEvent[]): void => {
-    setConversations((prev) => {
-      const index = prev.findIndex((c) => c.id === id);
-      const now = new Date().toISOString();
-
-      if (index === -1) {
-        // 새 대화 자동 생성
-        const newConversation: StoredConversation = {
-          id,
-          title: extractTitle(messages),
-          createdAt: now,
-          updatedAt: now,
-          messages,
-          events,
-        };
-        const updated = [newConversation, ...prev].slice(0, MAX_CONVERSATIONS);
-        persistConversations(updated);
-        return updated;
-      }
-
-      const updated = prev.map((c) =>
-        c.id === id
-          ? {
-              ...c,
-              title: c.title === '새 대화' ? extractTitle(messages) : c.title,
-              updatedAt: now,
-              messages,
-              events,
-            }
-          : c
-      );
-      // 업데이트된 대화를 맨 앞으로
-      const target = updated.find((c) => c.id === id)!;
-      const rest = updated.filter((c) => c.id !== id);
-      const sorted = [target, ...rest];
-      persistConversations(sorted);
-      return sorted;
-    });
+  const setActiveId = useCallback((id: string | null) => {
+    setActiveIdState(id);
+    rememberActive(id);
   }, []);
+
+  const update = useCallback((change: (current: StoredConversation[]) => StoredConversation[]) => {
+    const result = updateConversations(browserStorage('localStorage'), change);
+    setConversations(result.conversations);
+    setProblem((current) => (result.saved ? (current === 'unsaved' ? null : current) : 'unsaved'));
+  }, []);
+
+  const save = useCallback(
+    (id: string, messages: Message[], events: ChatEvent[]) =>
+      update((current) => upsertConversation(current, id, messages, events, new Date().toISOString())),
+    [update],
+  );
 
   const load = useCallback(
-    (id: string): StoredConversation | null => {
-      return conversations.find((c) => c.id === id) ?? null;
-    },
-    [conversations]
+    (id: string) => conversations.find((item) => item.id === id) ?? null,
+    [conversations],
   );
 
-  const remove = useCallback(
-    (id: string): void => {
-      setConversations((prev) => {
-        const updated = prev.filter((c) => c.id !== id);
-        persistConversations(updated);
-        return updated;
-      });
-      if (activeId === id) {
-        setActiveId(null);
-      }
-    },
-    [activeId]
+  const remove = useCallback((id: string) => {
+    update((current) => current.filter((item) => item.id !== id));
+    if (activeId === id) setActiveId(null);
+  }, [activeId, setActiveId, update]);
+
+  const restore = useCallback(
+    (conversation: StoredConversation) =>
+      update((current) =>
+        [...current.filter((item) => item.id !== conversation.id), conversation]
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+          .slice(0, MAX_CONVERSATIONS)),
+    [update],
   );
 
-  const removeAll = useCallback((): void => {
-    setConversations([]);
+  const removeAll = useCallback(() => {
+    const result = clearConversations(browserStorage('localStorage'));
+    setConversations(result.conversations);
+    setProblem(result.saved ? null : 'unsaved');
     setActiveId(null);
-    localStorage.removeItem(STORAGE_KEY);
-  }, []);
+  }, [setActiveId]);
 
-  return {
-    conversations,
-    activeId,
-    createNew,
-    save,
-    load,
-    remove,
-    removeAll,
-    setActiveId,
-  };
+  return { conversations, activeId, ready, problem, save, load, remove, restore, removeAll, setActiveId };
 }

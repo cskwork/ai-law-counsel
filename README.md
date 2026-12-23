@@ -1,6 +1,6 @@
 <div align="center">
 
-# AI Law Counsel
+# AI Law Counsel (법률 정보 AI)
 
 **Korean legal-information chatbot that answers from statutes and precedents it has just fetched from the National Law Information Center (law.go.kr).**
 
@@ -12,14 +12,15 @@
 
 ## Problem
 
-People facing a common legal problem (an unreturned lease deposit, an unfair dismissal, unpaid wages) need to know which law applies, what to do and by when, before they can afford a lawyer. A general chatbot answers from memory and can invent article numbers. This app makes the model look up the actual statute and precedent text first, links every citation to the official source, and states on every answer that it is legal information, not legal advice.
+People facing a common legal problem (an unreturned lease deposit, an unfair dismissal, unpaid wages) need to know which law applies, what to do and by when, before they can afford a lawyer. A general chatbot answers from memory and can invent article numbers. This app makes the model look up the actual statute and precedent text first, links every citation to the official source, and states on every answer that it is legal information, not legal advice. The deadline calculator answers the "by when" part without a model: it counts the period written in the statute and shows the working.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI["ChatContainer<br/>(app/components/chat)"]
+    UI["ChatApp + ChatContainer<br/>(app/components/chat)"]
+    DL["Deadline calculator<br/>/deadlines, lib/deadline"]
     LS[("localStorage<br/>conversation history")]
   end
 
@@ -44,6 +45,8 @@ flowchart LR
   TOOLS -- "tool results" --> LEDGER
   ORCH -- "SSE: tool_call, content, done + sources" --> UI
   UI -- "click cite: link" --> CIT
+  DL -- "statute text" --> CIT
+  UI <-- "cited article / prefilled question" --> DL
   CIT --> DRF
   CIT -. "fallback on network/API failure" .-> PUB
   UI -- "pdf / docx / txt" --> UP
@@ -62,14 +65,17 @@ Details, module map and failure handling: [docs/architecture.md](docs/architectu
 - **Grounding is enforced in code, not only in the prompt.** The source list is the intersection of "cited in the answer" and "returned by a tool this request" (`lib/chat/sources.ts`); a cited article that no tool returned does not appear there. Clicking any inline citation fetches the official text live from law.go.kr instead of trusting the model's wording. See [ADR 0002](docs/adr/0002-ground-citations-in-tool-results.md).
 - **The loop always ends in a real answer.** Planning-only replies ("이제 조문을 조회하겠습니다") get one nudge, then a forced tool-free synthesis turn; degenerate repetition and answers over 16,000 characters are cut off (`lib/chat/orchestrator.ts`, `lib/chat/answer-guard.ts`). See [ADR 0003](docs/adr/0003-forced-final-synthesis-turn.md).
 - **API keys never reach the browser.** `ZAI_API_KEY` and `LAW_API_KEY` are read only in server modules (`lib/zai/client.ts`, `lib/law/client.ts`); there are no `NEXT_PUBLIC_` variables, and the browser only talks to the app's own `/api/*` routes. The law.go.kr key travels as the `OC` query parameter on server-side requests only.
-- **The client keeps state; the server is stateless.** History lives in `localStorage` (50 conversations, `app/hooks/useConversationHistory.ts`) and the client trims what it sends with `buildContextWindow` (`lib/chat/context-window.ts`); the server re-validates the same limits from `lib/constants.ts`.
+- **The client keeps state; the server is stateless.** History lives in `localStorage` (50 conversations, `lib/chat/conversation-store.ts`) and the client trims what it sends with `buildContextWindow` (`lib/chat/context-window.ts`); the server re-validates the same limits from `lib/constants.ts`.
 
 ## Features
 
 - **Legal Q&A with tools**: `search_law_articles` (law.go.kr intelligent search, `target=aiSearch`), `search_law`, `get_law_detail`, `search_precedent`, `get_precedent_detail`, `search_administrative_rule`, plus `clarify_situation` for follow-up questions (`lib/law/tools.ts`, `lib/zai/tools-schema.ts`).
 - **Search fallbacks**: a statute-name search with no hits retries with law-name words and intelligent search (`lib/law/search-law.ts`); a precedent search with no case-name hits retries in the judgment body (`lib/law/search-precedent.ts`).
-- **Streaming**: token-by-token SSE, with a status board that names the tool being run, and a stop button that keeps the partial answer.
-- **Document analysis**: upload PDF / DOCX / TXT up to 4.5 MB; extracted text (max 50,000 characters) is attached to the question for clause and risk review (`app/api/upload/route.ts`, `lib/document/`). Results are for reference only.
+- **Streaming**: token-by-token SSE, with a status board that names the tool being run, a folded log of what was looked up, and a stop button that keeps the partial answer.
+- **Deadline calculator** (`/deadlines`): 17 statutory periods (unfair dismissal, unpaid wages, lease renewal, online refund, payment order, appeal, inheritance and others). It counts by Civil Act art. 157/159/160/161 or Criminal Procedure Act art. 66, shows each step, quotes the article, and exports an `.ics` calendar file. The date never leaves the browser (`lib/deadline/`). Sources under an answer link to the matching calculation.
+- **Keep an answer**: copy or save as plain text with sources and disclaimer, or print / save as PDF.
+- **Nothing lost midway**: the question is saved before the answer arrives; a reload or dropped connection keeps the partial answer and offers a retry; deleting one conversation can be undone; unreadable stored records are set aside instead of overwritten.
+- **Document analysis**: upload PDF / DOCX / TXT up to 4.5 MB; extracted text (max 50,000 characters) stays attached to every question until it is removed, for clause and risk review (`app/api/upload/route.ts`, `lib/document/`). Results are for reference only.
 - **Document drafting**: the system prompt has a guided mode for 5 templates (lease, employment contract, demand letter, power of attorney, NDA) whose legal bases are listed in `lib/chat/template-types.ts`; drafts can be downloaded as text.
 - **UI**: '민원 창구' (civil-service counter) design, statute / precedent / administrative-rule colour coding, conversation search, day/night theme, font size control (see [DESIGN.md](DESIGN.md)). A legal disclaimer ends every answer.
 
@@ -99,21 +105,19 @@ npm run lint          # ESLint (next/core-web-vitals + next/typescript)
 npx tsc --noEmit      # type check
 npm run test:run      # Vitest unit + integration
 npm run build         # production build
-npm run test:e2e      # Playwright E2E (starts `next dev` on port 3001)
+npm run test:e2e      # Playwright E2E (starts `next dev` on port 3001; set E2E_PORT to change it)
 ```
 
-Results on 2026-10-28 (macOS, Node 22.19.0, no API keys set):
+Results on 2026-12-23 (macOS, no API keys set):
 
 | Suite | Command | Passed | Failed | Skipped |
 |-------|---------|-------:|-------:|--------:|
-| Vitest | `npm run test:run` | 291 (40 files) | 0 | 0 |
-| Playwright (Chromium) | `npm run test:e2e` | 31 (3 files) | 0 | 0 |
+| Vitest | `npm run test:run` | 377 (51 files) | 0 | 0 |
+| Playwright (Chromium) | `npm run test:e2e` | 38 (4 files) | 0 | 0 |
 
 Lint, `tsc --noEmit` and `npm run build` pass. The same commands run in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and push to `main`.
 
-Unit tests mock the GLM and law.go.kr HTTP calls, so they need no keys or network. The E2E suite exercises request validation, upload parsing, the UI shell and the no-key error paths; it does not call the live LLM.
-
-Before this run, 3 of the 31 E2E tests failed without `LAW_API_KEY`: administrative-rule citations returned 503 even though they never call the API, and the config-error message no longer named the source. Fixed in `app/api/citation/route.ts`, covered by 2 new cases in `tests/app/api/citation.test.ts`.
+Unit tests mock the GLM and law.go.kr HTTP calls, so they need no keys or network. The E2E suite exercises request validation, upload parsing, the UI shell, the deadline calculator and the no-key error paths; it does not call the live LLM.
 
 ## Limits
 
@@ -132,7 +136,8 @@ Before this run, 3 of the 31 E2E tests failed without `LAW_API_KEY`: administrat
 - Grounding is checked for the **sources list** and citation cards, not for every sentence: the model can still paraphrase a fetched article wrongly. There is no automated answer-quality evaluation.
 - No authentication or rate limiting on `/api/chat`, so each request spends the deployer's Z.ai quota.
 - `lib/mcp/` (MCP client and tool bridge, with tests) is no longer imported by any route since [ADR 0001](docs/adr/0001-direct-law-api-instead-of-mcp.md); `.github/workflows/keep-hf-space-awake.yml` still pings the Hugging Face MCP Space. Both can be removed if MCP is not coming back.
-- A valid chat request with no `ZAI_API_KEY` returns HTTP 400 (with the variable name in the message) rather than a 5xx.
+- Deadlines do not account for public holidays or postal time; the page says so. The 17 periods are data in `lib/deadline/rules.ts` and must be reviewed when the statutes change.
+- Scanned PDFs without a text layer are rejected with an explanation (HTTP 422); there is no OCR.
 - Administrative-rule citations show a law.go.kr search link only; their full text is not fetched.
 
 ## Disclaimer

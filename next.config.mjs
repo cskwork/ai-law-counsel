@@ -16,7 +16,12 @@ const securityHeaders = [
 const nextConfig = {
   // 국가법령정보센터 API 호출을 위해 Node.js runtime 필수
   experimental: {
-    serverComponentsExternalPackages: ['fast-xml-parser'],
+    // pdf-parse는 네이티브 모듈과 worker 파일을 쓰므로 번들에 넣지 않고 Node.js require로 불러온다
+    serverComponentsExternalPackages: ['fast-xml-parser', 'pdf-parse', '@napi-rs/canvas'],
+    // 한글 문자 코드표는 실행 중에 경로로 읽으므로 자동으로 배포 파일에 들어가지 않는다
+    outputFileTracingIncludes: {
+      '/api/upload': ['./node_modules/pdfjs-dist/cmaps/**/*'],
+    },
   },
   poweredByHeader: false,
   async headers() {

@@ -1,5 +1,5 @@
 ---
-name: 법률 상담 AI
+name: 법률 정보 AI
 description: A Korean legal Q&A counter where every answer is an issued document with checkable grounds.
 colors:
   partition-green-gray: "#E9EDEB"
@@ -62,19 +62,19 @@ components:
     typography: "{typography.label}"
     rounded: "{rounded.panel}"
     padding: "0 20px"
-    height: "48px"
+    height: "44px"
   button-commit-hover:
     backgroundColor: "{colors.counter-sign-green-hover}"
   button-stop:
     backgroundColor: "{colors.ticket-paper}"
     textColor: "{colors.error}"
     rounded: "{rounded.panel}"
-    height: "48px"
+    height: "44px"
   input-question:
-    backgroundColor: "{colors.paper-shade}"
+    backgroundColor: "{colors.ticket-paper}"
     textColor: "{colors.counter-ink}"
     rounded: "{rounded.panel}"
-    padding: "12px 16px"
+    padding: "12px 14px"
   status-board:
     backgroundColor: "{colors.led-glass}"
     textColor: "{colors.led-red}"
@@ -87,13 +87,13 @@ components:
     padding: "10px 14px"
 ---
 
-# Design System: 법률 상담 AI
+# Design System: 법률 정보 AI
 
 ## Overview
 
 **Creative North Star: "The Civil-Service Counter (민원 창구)"**
 
-The consultation happens at a public counter, not in a lawyer's study. A question is a numbered thermal ticket, the legal-search tools are counters that visibly take it, and the answer comes back as an issued document with its grounds listed. The world is institutional and calm: partition-wall gray-green, white paper, one deep counter-sign green, a red LED dot-matrix board for live state, and three floor wayfinding lines that mark source type everywhere.
+The exchange happens at a public counter, not in a lawyer's study. A question is a numbered thermal ticket, the legal-search tools are counters that visibly take it, and the answer comes back as an issued document with its grounds listed. The world is institutional and calm: partition-wall gray-green, white paper, one deep counter-sign green, a red LED dot-matrix board for live state, and three floor wayfinding lines that mark source type everywhere.
 
 Density is an Operate density: scan-first rows, short labels, and long legal prose given room (1.8 line height, ~48rem column). Expression lives in the precise details (perforated ticket edges, the LED glass, stamps), never in decoration over the task.
 
@@ -141,7 +141,7 @@ Restrained institutional neutrals with one committed sign color and a fixed, mea
 **Character:** Heavy public-signage gothic for headings and labels over a neutral reading sans for long legal text; the dot-matrix face appears only where a real LED would.
 
 ### Hierarchy
-- **Display** (800, 2–2.5rem, 1.2, -0.03em): the empty-state heading 법률 상담.
+- **Display** (800, 2–2.5rem, 1.2, -0.03em): the empty-state heading and the deadline date.
 - **Title** (800, 1.05rem): document section headings (h2) with a rule beneath.
 - **Label** (700, 0.8–0.95rem): counter names, panel heads, buttons, stamps.
 - **Body** (400, 1rem, 1.8): answers and citation text; column capped near 48rem. Root size is user-adjustable 14–18px via A-/A+.
@@ -152,7 +152,7 @@ Restrained institutional neutrals with one committed sign color and a fixed, mea
 
 ## Layout
 
-A fixed app shell of 100dvh: notice strip, sign band, a scrolling middle, and a composer dock pinned to the bottom at every width (safe-area aware). Content aligns to a 72rem (max-w-6xl) container with 12px/20px side padding. The empty state is a two-column grid on large screens (counters left, key art and emergency panel in a 25rem aside) and a single column on phones, where the key art is dropped so the counters come first. The thread is a single ~48rem column: user tickets right-aligned (max 70%), answer documents full column width. On phones the status board drops to its own full-width row under the sign band.
+A fixed app shell of 100dvh: notice strip, sign band, a scrolling middle, and a composer dock pinned to the bottom at every width (safe-area aware). Content aligns to a 72rem (max-w-6xl) container with 12px/20px side padding. The empty state is a two-column grid on large screens (counters left, key art and emergency panel in a 25rem aside) and a single column on phones, where the key art is dropped so the counters come first. The thread is a single ~48rem column: user tickets right-aligned (max 70%), answer documents full column width. On phones the status board takes its own row only while something is happening. A new question is pinned near the top and the answer grows below it; the view never chases the end of the text.
 
 ## Elevation & Depth
 
@@ -172,17 +172,17 @@ Corners are nearly square: 3px for chips and small controls, 4px for panels, inp
 
 ### Buttons
 - **Shape:** near-square (4px).
-- **Primary (접수):** counter-sign green fill, sign-ink label in Gothic A1 700, 48px tall; hover deepens, active nudges down 1px; disabled turns rule-gray.
+- **Primary (접수):** counter-sign green fill, sign-ink label in Gothic A1 700, 44px tall in the composer, 48px on a document; hover deepens, active nudges down 1px; disabled turns rule-gray.
 - **Stop (중단):** replaces 접수 while an answer streams; paper fill, error-red outline and label with a small square glyph.
 - **Secondary:** paper fill with rule-strong outline (다시 시도, 취소); destructive confirm is solid error red (모두 삭제).
 
 ### Inputs / Fields
-- **Question field:** paper-shade fill, rule-strong border; focus turns the border sign green with a 2px sign-green ring at 25%.
+- **Composer:** one bordered box holding the question, file control (left), character count (from 80 % of the limit) and 접수 (right); focus turns the border sign green with a 2px sign-green ring at 25%.
 - **Search (drawer):** same treatment at 36px with a leading magnifier and a clear button.
-- **Dropzone:** dashed rule-strong border on paper shade; drag-over switches to law-blue tint.
+- **File drop:** the whole window accepts a file; the attached file sits above the composer as a law-blue tinted slip.
 
 ### Navigation
-- **Sign band:** menu, 법률 상담 AI signage, LED status board, A-/A+, day/night toggle; controls are 36px ghost buttons in sign-ink-2.
+- **Sign band:** menu, 법률 정보 AI signage, 질문하기 / 기한 계산 tabs, LED status board, A-/A+, day/night toggle; controls are 44px ghost buttons in sign-ink-2.
 - **Conversation drawer:** slides from the left (min(20rem, 88vw)), sign-green head with 새 채팅, search, list rows with visible-on-touch delete, two-step 전체 삭제; Escape closes; hidden drawer is not focusable.
 
 ### Status Board (signature)
@@ -190,6 +190,15 @@ LED glass strip with a dot and the live phrase (접수 대기, 법령 검색 중
 
 ### Ticket and Document (signature)
 User questions render as a perforated ticket labelled 접수 001, 002 in the LED face; answers render as a paper document with a 답변 header, ruled h2 sections, dot-marked h3, bordered tables and blockquotes, then a 참조 출처 ledger with wayline-coded types. Inline citations are law-blue tinted buttons that expand into an 원문 대조 slip with a 검증됨 stamp or dashed 검증 대기 badge.
+
+### Deadline Notice (signature)
+An issued document: the last day in Display, days left on LED glass (a live count, so the LED rule holds), the counting steps on a law-blue line because the statute sets them, the quoted article, cautions, then one filled action (달력 파일로 저장). A passed date is worded as "check", never as "too late".
+
+### Lookup Log
+While tools run, each lookup is a row with its wayline bar. When they finish, the rows fold into one line (법령과 판례를 N번 확인했습니다).
+
+### Print
+Paper is always the day variant. Header, composer and controls are left out; notice, tickets, answers and sources stay.
 
 ## Do's and Don'ts
 

@@ -1,14 +1,20 @@
 # Architecture
 
-AI Law Counsel is a single Next.js 14 App Router application deployed to Vercel. The browser renders the chat UI and keeps conversation history; three server route handlers hold the API keys, talk to the LLM and to the National Law Information Center (law.go.kr), and stream results back.
+AI Law Counsel (shown to users as 법률 정보 AI) is a single Next.js 14 App Router application deployed to Vercel. The browser renders the chat UI and keeps conversation history; three server route handlers hold the API keys, talk to the LLM and to the National Law Information Center (law.go.kr), and stream results back.
 
 ## Components
 
 | Component | Path | Responsibility |
 |-----------|------|----------------|
-| Chat UI | `app/page.tsx`, `app/components/chat/ChatContainer.tsx` | Sends the windowed conversation, reads the SSE stream, stop button (`AbortController`), renders answers and sources |
-| Answer rendering | `app/components/chat/MessageBubble.tsx`, `CitationCard.tsx`, `SourcesFooter.tsx` | Markdown with `cite:` links, citation cards, the "참조 출처" list, text download for drafted documents |
-| History | `app/hooks/useConversationHistory.ts` | `localStorage` key `law-counsel-conversations`, up to 50 conversations, trims on `QuotaExceededError` |
+| App shell | `app/page.tsx`, `app/components/chat/ChatApp.tsx`, `app/components/common/SiteHeader.tsx` | Header and navigation, conversation drawer, `/?q=` prefilled question |
+| Chat UI | `app/components/chat/ChatContainer.tsx` | One conversation: send, stop (`AbortController`), retry, attached document, when to save |
+| Thread rules | `lib/chat/thread.ts` | Pure functions over the event list: append a stream event, pair tool calls with results, detect an unfinished answer, rewind for retry |
+| Stream client | `lib/chat/stream-client.ts` | `POST /api/chat` as an async generator of SSE events; Korean messages for offline and cut-off streams |
+| Deadline calculator | `app/deadlines/page.tsx`, `app/components/deadline/` | Rule picker, date input, notice with steps, statute quote and `.ics` export |
+| Deadline rules | `lib/deadline/rules.ts`, `calculate.ts`, `ics.ts` | 17 statutory periods as data; period counting; calendar file |
+| Answer rendering | `app/components/chat/MessageBubble.tsx`, `CitationCard.tsx`, `SourcesFooter.tsx` | Markdown with `cite:` links, citation cards, the "참조 출처" list, links to matching deadlines |
+| Answer export | `lib/chat/answer-text.ts`, `app/components/chat/AnswerActions.tsx` | Plain text with sources and disclaimer for copy, download; print |
+| History | `lib/chat/conversation-store.ts`, `app/hooks/useConversationHistory.ts` | `localStorage` key `law-counsel-conversations`, up to 50 conversations; re-reads before every write so tabs do not overwrite each other |
 | Context window | `lib/chat/context-window.ts` | Newest suffix of the conversation within 50 messages / 20,000 characters |
 | `POST /api/chat` | `app/api/chat/route.ts` | Validates input, attaches uploaded document text, runs the orchestrator, streams SSE (`maxDuration = 300`) |
 | Request validation | `lib/chat/request-validation.ts`, `lib/constants.ts` | Message count and per-role length limits, document context checks |
@@ -17,11 +23,12 @@ AI Law Counsel is a single Next.js 14 App Router application deployed to Vercel.
 | System prompt | `lib/chat/system-prompt.ts` | Today's date (Asia/Seoul), tool usage rules, answer sections, `cite:` format, document-analysis and template modes, disclaimer |
 | Legal tools | `lib/law/tools.ts` | 6 tool schemas and `executeLawToolCall` dispatch |
 | law.go.kr client | `lib/law/client.ts` and `lib/law/search-*.ts`, `get-*.ts` | DRF `lawSearch.do` / `lawService.do` URLs, XML parsing (`fast-xml-parser`), search fallbacks |
-| Public-page fallback | `lib/law/get-public-law-article.ts` | Reads an article from the public law.go.kr page when the DRF API fails |
+| Public-page fallback | `lib/law/get-public-law-article.ts` | Reads an article from the public law.go.kr page when the DRF API fails or finds no exact law |
+| Precedent matching | `lib/law/case-number.ts` | Accepts a precedent only when its case number equals the cited one |
 | Source ledger | `lib/chat/sources.ts` | Records what tools returned; selects the sources the answer cites |
 | Citation URLs | `lib/citation/builder.ts` | law.go.kr deeplinks for statutes, precedents, rules |
 | `GET /api/citation` | `app/api/citation/route.ts` | Full text for a clicked citation (`maxDuration = 15`, region `icn1`) |
-| `POST /api/upload` | `app/api/upload/route.ts`, `lib/document/` | Type/size validation and text extraction with `pdf-parse` and `mammoth` |
+| `POST /api/upload` | `app/api/upload/route.ts`, `lib/document/` | Type/size validation and text extraction with `pdf-parse` (`lib/document/pdf-reader.ts`; Korean character maps come from `pdfjs-dist/cmaps`, traced into the function by `next.config.mjs`) and `mammoth` |
 | LLM client | `lib/zai/client.ts`, `lib/utils/zai-stream.ts` | Z.ai `glm-5.2` chat completions, streaming and non-streaming, SSE chunk parsing |
 | Unused MCP client | `lib/mcp/` | Session-scoped korean-law-mcp client; not imported by any route since ADR 0001 |
 
@@ -75,6 +82,12 @@ No database. Conversation history stays in the user's browser.
 
 | Failure | Behaviour | Where |
 |---------|-----------|-------|
+| `ZAI_API_KEY` missing | HTTP 500 with a plain Korean message; the variable name goes to the server log only | `app/api/chat/route.ts` |
+| Browser disconnects mid-answer | The orchestrator stops at the next write (`ClientDisconnectedError`) | `lib/utils/sse.ts` |
+| Stream ends without `done`, or offline | The partial answer is kept and a retry is offered (3 in a row at most) | `lib/chat/stream-client.ts`, `ChatContainer.tsx` |
+| Page closed or reloaded mid-answer | Partial answer saved on `pagehide`; retry offered on return | `ChatContainer.tsx` |
+| PDF has no text layer, or the PDF/DOCX is corrupt or encrypted | HTTP 422 with an explanation | `app/api/upload/route.ts` |
+| Citation lookup: no exact law or case match | `verified: false` with a link; a similar law is never shown as the cited one | `app/api/citation/route.ts`, `lib/law/search-law.ts` |
 | Invalid request body | HTTP 400 JSON with a Korean message | `app/api/chat/route.ts`, `lib/chat/request-validation.ts` |
 | law.go.kr network error, timeout, 5xx | Retried once after 300 ms; 10 s timeout per attempt; 4xx not retried | `lib/law/client.ts` |
 | Tool throws | The error text becomes the tool result so the model can continue; summary shows "조회 실패" | `lib/chat/tool-executor.ts`, `lib/chat/orchestrator.ts` |
@@ -84,11 +97,12 @@ No database. Conversation history stays in the user's browser.
 | Degenerate repetition / over-long answer | Stream cut with a notice | `lib/chat/orchestrator.ts`, `lib/chat/answer-guard.ts` |
 | Citation lookup: DRF unreachable | Public-page fallback for statute articles; otherwise 200 with `verified: false` and a law.go.kr link | `app/api/citation/route.ts` |
 | Citation lookup: `LAW_API_KEY` missing | 503 for statutes and precedents; administrative rules still return their link | `app/api/citation/route.ts` |
-| `localStorage` full | Retries with only the newest 40 conversations (80 % of the 50-conversation cap); if that still fails, deletes the whole history key. With 40 or fewer stored, nothing is trimmed, so a quota error wipes history | `app/hooks/useConversationHistory.ts` |
+| `localStorage` full | Keeps the newest 80 % and tries again until it fits. If not even one conversation fits, the stored history stays as it was and the drawer says the current one is not saved | `lib/chat/conversation-store.ts` |
+| `localStorage` unreadable | Readable conversations load; the raw original is kept under a separate key | `lib/chat/conversation-store.ts` |
 
 ## Tests
 
-Vitest covers `lib/` and the route handlers with mocked HTTP (`tests/lib`, `tests/app`); Playwright covers validation, upload, the citation no-key paths and the home page (`tests/e2e`). CI: `.github/workflows/ci.yml`. Counts are in the README.
+Vitest covers `lib/` and the route handlers with mocked HTTP (`tests/lib`, `tests/app`); Playwright covers validation, upload, the citation no-key paths, the home page and the deadline calculator (`tests/e2e`). CI: `.github/workflows/ci.yml`. Counts are in the README.
 
 ## Decisions
 

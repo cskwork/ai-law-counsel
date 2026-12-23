@@ -1,32 +1,58 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { MAX_USER_MESSAGE_LENGTH } from '@/lib/constants';
 
 interface ChatInputProps {
-  onSend: (message: string) => void | Promise<void>;
+  onSend: (message: string) => void;
   /** 답변 생성 중단 (스트리밍 중에만 노출) */
-  onStop?: () => void;
-  disabled: boolean;
-  streaming?: boolean;
+  onStop: () => void;
+  /** 답변을 받는 중: 다음 질문을 미리 쓸 수 있지만 보낼 수는 없다 */
+  streaming: boolean;
+  draft?: string;
+  /** 입력창 위 첨부 표시 */
+  attachment?: ReactNode;
+  /** 입력창 아래 왼쪽 도구 (파일 첨부) */
+  tools?: ReactNode;
 }
+
+/** 이 길이부터 글자 수를 보여 준다 */
+const COUNTER_FROM = MAX_USER_MESSAGE_LENGTH * 0.8;
+const MAX_HEIGHT_PX = 200;
 
 function supportsFieldSizing(): boolean {
-  return typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
+  return typeof CSS !== 'undefined' && (CSS.supports?.('field-sizing', 'content') ?? false);
 }
 
-// 메시지 입력 컴포넌트 (자동 높이 조절, 스트리밍 중에는 중단 버튼)
-export function ChatInput({ onSend, onStop, disabled, streaming = false }: ChatInputProps) {
-  const [input, setInput] = useState('');
+// 질문 접수대: 입력창, 첨부, 글자 수, 접수/중단
+export function ChatInput({ onSend, onStop, streaming, draft = '', attachment, tools }: ChatInputProps) {
+  const [input, setInput] = useState(draft);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // 미리 채운 질문은 바로 고치거나 보낼 수 있게 커서를 둔다
+  useEffect(() => {
+    if (!draft) return;
+    const field = textareaRef.current;
+    field?.focus();
+    field?.setSelectionRange(draft.length, draft.length);
+  }, [draft]);
+
+  // CSS field-sizing: content를 지원하지 않는 브라우저만 JS로 높이를 맞춘다
+  useEffect(() => {
+    const field = textareaRef.current;
+    if (!field || supportsFieldSizing()) return;
+    field.style.height = 'auto';
+    if (input) field.style.height = `${Math.min(field.scrollHeight, MAX_HEIGHT_PX)}px`;
+  }, [input]);
+
+  const length = input.trim().length;
+  const tooLong = length > MAX_USER_MESSAGE_LENGTH;
+  const canSend = !streaming && length > 0 && !tooLong;
+
   const handleSubmit = () => {
-    const trimmed = input.trim();
-    if (!trimmed || disabled) return;
-    onSend(trimmed);
+    if (!canSend) return;
+    onSend(input.trim());
     setInput('');
-    if (textareaRef.current && !supportsFieldSizing()) {
-      textareaRef.current.style.height = 'auto';
-    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -38,20 +64,10 @@ export function ChatInput({ onSend, onStop, disabled, streaming = false }: ChatI
     }
   };
 
-  const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(e.target.value);
-    // CSS field-sizing: content를 지원하지 않는 브라우저(예: Firefox)만 JS로 높이를 맞춘다
-    if (supportsFieldSizing()) return;
-    const el = e.target;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  };
-
-  const showStop = streaming && onStop;
-
   return (
-    <div className="mx-auto max-w-6xl px-3 pb-3 pt-2 sm:px-5 sm:pb-4">
-      <div className="flex items-end gap-2">
+    <div className="mx-auto max-w-6xl px-3 py-2.5 sm:px-5 sm:py-3.5">
+      {attachment}
+      <div className="rounded-[4px] border border-rule-strong bg-paper transition-colors focus-within:border-sign focus-within:ring-2 focus-within:ring-sign/25">
         <label htmlFor="chat-input" className="sr-only">
           법률 관련 질문
         </label>
@@ -59,35 +75,47 @@ export function ChatInput({ onSend, onStop, disabled, streaming = false }: ChatI
           id="chat-input"
           ref={textareaRef}
           value={input}
-          onChange={handleInput}
+          onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={disabled}
-          placeholder="법률 관련 질문을 입력하세요..."
+          placeholder={streaming ? '답변을 받는 동안 다음 질문을 적어 둘 수 있습니다' : '법률 관련 질문을 입력하세요...'}
           rows={1}
-          className="min-h-[3rem] max-h-[12.5rem] flex-1 resize-none overflow-y-auto [field-sizing:content] rounded-[4px] border border-rule-strong bg-paper-2 px-4 py-3 text-base leading-normal text-ink placeholder:text-ink-3 transition-colors focus:border-sign focus:bg-paper focus:outline-none focus:ring-2 focus:ring-sign/25 disabled:opacity-60"
+          aria-invalid={tooLong}
+          aria-describedby={length >= COUNTER_FROM ? 'chat-input-count' : undefined}
+          className="block max-h-[12.5rem] min-h-[2.75rem] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 text-base leading-normal text-ink [field-sizing:content] placeholder:text-ink-3 focus:outline-none focus-visible:outline-none"
         />
-        {showStop ? (
-          <button
-            type="button"
-            onClick={onStop}
-            className="flex h-12 shrink-0 items-center gap-2 rounded-[4px] border border-error/60 bg-paper px-4 font-sign text-base font-bold text-error transition-colors hover:bg-error-tint"
-          >
-            <span aria-hidden="true" className="h-3 w-3 rounded-[2px] bg-current" />
-            중단
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={disabled || !input.trim()}
-            className="flex h-12 shrink-0 items-center gap-2 rounded-[4px] bg-sign px-5 font-sign text-base font-bold text-sign-ink transition-[background-color,transform] duration-150 hover:bg-sign-hover active:translate-y-px disabled:cursor-not-allowed disabled:bg-rule disabled:text-ink-3"
-          >
-            접수
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-3.5 w-3.5" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 8h9.5M8.5 4 12.5 8l-4 4" />
-            </svg>
-          </button>
-        )}
+        <div className="flex items-end gap-2 px-1.5 pb-1.5">
+          {tools}
+          <div className="ml-auto flex shrink-0 items-center gap-3">
+            {length >= COUNTER_FROM && (
+              <span id="chat-input-count" role={tooLong ? 'alert' : undefined} className={`tabular text-xs ${tooLong ? 'font-bold text-error' : 'text-ink-3'}`}>
+                {tooLong && <span className="sr-only">질문이 너무 깁니다. </span>}
+                {length.toLocaleString()} / {MAX_USER_MESSAGE_LENGTH.toLocaleString()}자
+              </span>
+            )}
+            {streaming ? (
+              <button
+                type="button"
+                onClick={onStop}
+                className="flex h-11 items-center gap-2 rounded-[4px] border border-error/60 bg-paper px-4 font-sign text-base font-bold text-error transition-colors hover:bg-error-tint"
+              >
+                <span aria-hidden="true" className="h-3 w-3 rounded-[2px] bg-current" />
+                중단
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={!canSend}
+                className="flex h-11 items-center gap-2 rounded-[4px] bg-sign px-5 font-sign text-base font-bold text-sign-ink transition-[background-color,transform] duration-150 hover:bg-sign-hover active:translate-y-px disabled:cursor-not-allowed disabled:bg-rule disabled:text-ink-3"
+              >
+                접수
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-3.5 w-3.5" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 8h9.5M8.5 4 12.5 8l-4 4" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

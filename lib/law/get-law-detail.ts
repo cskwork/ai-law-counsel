@@ -4,7 +4,7 @@ import {
   normalizeArticleNumber,
   toLawServiceArticleCode,
 } from '@/lib/law/article-number';
-import { pickLawByName, searchLaw } from '@/lib/law/search-law';
+import { LAW_NAME_LOOKUP_DISPLAY, pickLawByName, searchLaw } from '@/lib/law/search-law';
 import { toArray } from '@/lib/utils/array';
 import type { LawApiClient, LawDetailUrlOptions } from '@/lib/law/client';
 import type { LawArticle, LawDetail } from '@/lib/law/types';
@@ -138,7 +138,7 @@ export function normalizeArticleList(input: unknown): string[] {
 
 /** 법령명으로 법령 ID 확인 (정확히 일치하는 이름 우선) */
 async function resolveLawId(client: LawApiClient, lawName: string): Promise<string | undefined> {
-  const result = await searchLaw(client, { query: lawName, display: 20 });
+  const result = await searchLaw(client, { query: lawName, display: LAW_NAME_LOOKUP_DISPLAY });
   return pickLawByName(result.items, lawName)?.lawId || undefined;
 }
 

@@ -1,90 +1,90 @@
 'use client';
 
-import { useRef, useEffect, useCallback } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { MessageBubble } from './MessageBubble';
-import { ToolCallIndicator } from './ToolCallIndicator';
+import { ProcessLog } from './ProcessLog';
 import { SourcesFooter } from './SourcesFooter';
-import type { SourceItem } from '@/lib/utils/sse';
+import { groupThread, type ChatEvent } from '@/lib/chat/thread';
 
-export interface ChatEvent {
-  id: string;
-  type: 'message' | 'tool_call' | 'tool_result' | 'sources';
-  role?: 'user' | 'assistant' | 'system';
-  content?: string;
-  toolName?: string;
-  toolStatus?: 'calling' | 'done';
-  toolSummary?: string;
-  sources?: SourceItem[];
-}
+export type { ChatEvent };
 
 interface MessageListProps {
   events: ChatEvent[];
   isStreaming: boolean;
 }
 
-const SCROLL_THRESHOLD = 100; // 하단에서 100px 이내면 auto-scroll 유지
+/** 질문을 화면 위쪽에 맞출 때 남기는 여백 */
+const ANCHOR_GAP_PX = 12;
 
-// 메시지 목록 (스마트 자동 스크롤 + 접수 번호)
+/**
+ * 대화 목록
+ * - 새 질문을 화면 위쪽에 두고 답변이 그 아래로 길어지게 한다. 답변 끝을 따라 내려가면 첫 문장부터 읽을 수 없다
+ * - 사용자가 직접 스크롤하면 다음 질문까지 위치를 건드리지 않는다
+ */
 export function MessageList({ events, isStreaming }: MessageListProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const shouldAutoScrollRef = useRef(true);
+  const questionRef = useRef<HTMLDivElement>(null);
+  const userScrolledRef = useRef(false);
 
-  const handleScroll = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    shouldAutoScrollRef.current = distanceFromBottom <= SCROLL_THRESHOLD;
-  }, []);
+  const items = useMemo(() => groupThread(events), [events]);
+  const lastQuestionId = [...items].reverse()
+    .find((item) => item.kind === 'message' && item.event.role === 'user');
+  const anchorId = lastQuestionId?.kind === 'message' ? lastQuestionId.event.id : undefined;
 
   useEffect(() => {
-    const el = containerRef.current;
-    if (shouldAutoScrollRef.current && el) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [events]);
+    userScrolledRef.current = false;
+  }, [anchorId]);
 
-  // 사용자 질문마다 접수 번호 부여 (대화 내 순서)
-  let ticketNo = 0;
+  useEffect(() => {
+    const container = containerRef.current;
+    const question = questionRef.current;
+    if (!container || !question || userScrolledRef.current) return;
+    container.scrollTop = question.offsetTop - ANCHOR_GAP_PX;
+  }, [items]);
+
+  const markScrolled = () => {
+    userScrolledRef.current = true;
+  };
+
   const last = events[events.length - 1];
+  const waiting = isStreaming
+    && last?.type !== 'tool_call'
+    && !(last?.type === 'message' && last.role === 'assistant');
 
   return (
     <div
       ref={containerRef}
-      onScroll={handleScroll}
-      className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin px-3 py-6 sm:px-5"
+      role="region"
+      aria-label="대화 내용"
+      tabIndex={0}
+      onWheel={markScrolled}
+      onTouchMove={markScrolled}
+      onPointerDown={markScrolled}
+      onKeyDown={markScrolled}
+      className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin px-3 py-6 focus-visible:-outline-offset-2 sm:px-5 print:overflow-visible print:p-0"
     >
       <div className="mx-auto max-w-[48rem] space-y-3">
-        {events.map((event) => {
-          if (event.type === 'message' && event.role && event.content) {
-            const ticket = event.role === 'user' ? ++ticketNo : undefined;
-            return (
+        {items.map((item, index) => {
+          if (item.kind === 'process') {
+            return <ProcessLog key={item.id} steps={item.steps} active={isStreaming && index === items.length - 1} />;
+          }
+          if (item.kind === 'sources') return <SourcesFooter key={item.id} sources={item.sources} />;
+          return (
+            <div key={item.event.id} ref={item.event.id === anchorId ? questionRef : undefined}>
               <MessageBubble
-                key={event.id}
-                role={event.role}
-                content={event.content}
-                ticketNo={ticket}
+                role={item.event.role ?? 'system'}
+                content={item.event.content ?? ''}
+                ticketNo={item.ticketNo}
+                sources={item.sources}
+                streaming={isStreaming && index === items.length - 1}
               />
-            );
-          }
-          if ((event.type === 'tool_call' || event.type === 'tool_result') && event.toolName) {
-            return (
-              <ToolCallIndicator
-                key={event.id}
-                toolName={event.toolName}
-                status={event.toolStatus ?? 'calling'}
-                summary={event.toolSummary}
-              />
-            );
-          }
-          if (event.type === 'sources' && event.sources && event.sources.length > 0) {
-            return <SourcesFooter key={event.id} sources={event.sources} />;
-          }
-          return null;
+            </div>
+          );
         })}
-        {isStreaming && last?.type !== 'tool_call' && !(last?.type === 'message' && last.role === 'assistant') && (
+        {waiting && (
           <div className="flex items-center gap-2.5 py-1 pl-1 text-xs text-ink-3 animate-settle">
             <span aria-hidden="true" className="h-4 w-0.5 rounded-full bg-led animate-caret" />
-            답변 작성 중...
+            {last?.type === 'tool_result' ? '찾은 자료를 검토하고 있습니다' : '질문을 확인하고 있습니다'}
           </div>
         )}
       </div>

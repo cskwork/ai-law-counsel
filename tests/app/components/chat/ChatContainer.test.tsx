@@ -29,8 +29,7 @@ describe('ChatContainer', () => {
     it('카테고리 소제목과 긴급 연락처를 함께 렌더해야 한다', () => {
       render(<ChatContainer />);
 
-      // '법률 상담'은 빈 상태 제목과 그룹 소제목 두 곳에 등장
-      expect(screen.getByRole('heading', { name: '법률 상담', level: 3 })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '법률 질문', level: 3 })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: '문서 작성', level: 3 })).toBeInTheDocument();
       expect(screen.getByTestId('emergency-contacts')).toBeInTheDocument();
     });
