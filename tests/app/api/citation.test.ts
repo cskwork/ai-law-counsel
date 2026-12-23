@@ -14,7 +14,8 @@ vi.mock('@/lib/law/get-law-detail', () => ({
   getLawDetail: vi.fn(),
 }));
 
-vi.mock('@/lib/law/get-public-law-article', () => ({
+vi.mock('@/lib/law/get-public-law-article', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/law/get-public-law-article')>()),
   getPublicLawArticle: vi.fn(),
 }));
 
@@ -29,7 +30,7 @@ vi.mock('@/lib/law/get-precedent-detail', () => ({
 import { createLawApiClient } from '@/lib/law/client';
 import { searchLaw } from '@/lib/law/search-law';
 import { getLawDetail } from '@/lib/law/get-law-detail';
-import { getPublicLawArticle } from '@/lib/law/get-public-law-article';
+import { PublicLawNotFoundError, getPublicLawArticle } from '@/lib/law/get-public-law-article';
 import { searchPrecedent } from '@/lib/law/search-precedent';
 import { getPrecedentDetail } from '@/lib/law/get-precedent-detail';
 
@@ -154,6 +155,54 @@ describe('GET /api/citation', () => {
     expect(body.data.fullText).toContain('임차인이');
   });
 
+  const statuteItem = (lawId: string, lawNameKo: string) => ({
+    lawId, lawNameKo, lawAbbreviation: '', lawType: '법률', department: '', promulgationDate: '',
+    promulgationNumber: '', enforcementDate: '', amendmentType: '',
+  });
+
+  it('이름이 다른 법령이 검색되면 그 조문을 보여 주지 않고 공개 페이지에서 찾는다', async () => {
+    vi.mocked(searchLaw).mockResolvedValue({
+      totalCount: 1,
+      items: [statuteItem('1', '1980년해직공무원의보상등에관한특별조치법')],
+    });
+    vi.mocked(getPublicLawArticle).mockResolvedValueOnce({
+      name: '상법', articleNumber: '3', fullText: '일방적 상행위', externalUrl: 'https://www.law.go.kr/법령/상법/제3조',
+    });
+
+    const { GET } = await importRoute();
+    const body = await (await GET(createRequest({ type: 'statute', id: '상법', article: '3' }))).json();
+
+    expect(vi.mocked(getLawDetail)).not.toHaveBeenCalled();
+    expect(body.data).toMatchObject({ name: '상법', verified: true, fullText: '일방적 상행위' });
+  });
+
+  it('요청한 조문이 없으면 다른 조문을 검증됨으로 표시하지 않는다', async () => {
+    vi.mocked(searchLaw).mockResolvedValue({ totalCount: 1, items: [statuteItem('1', '근로기준법')] });
+    vi.mocked(getLawDetail).mockResolvedValue({
+      lawId: '1', lawNameKo: '근로기준법', lawType: '법률', department: '', promulgationDate: '', enforcementDate: '',
+      articles: [{ articleNumber: '1', articleTitle: '목적', articleContent: '제1조(목적)' }],
+    });
+
+    const { GET } = await importRoute();
+    const body = await (await GET(createRequest({ type: 'statute', id: '근로기준법', article: '999' }))).json();
+
+    expect(body.data.verified).toBe(false);
+    expect(body.data.fullText).not.toContain('목적');
+  });
+
+  it('사건번호가 다른 판례는 검증됨으로 표시하지 않는다', async () => {
+    vi.mocked(searchPrecedent).mockResolvedValue({
+      totalCount: 1,
+      items: [{ precedentId: '9', caseName: '다른 사건', caseNumber: '2020다1', judgmentDate: '', judgment: '', courtName: '', caseType: '', holding: '', summary: '' }],
+    });
+
+    const { GET } = await importRoute();
+    const body = await (await GET(createRequest({ type: 'precedent', id: '2023두54914' }))).json();
+
+    expect(vi.mocked(getPrecedentDetail)).not.toHaveBeenCalled();
+    expect(body.data.verified).toBe(false);
+  });
+
   it('필수 파라미터 누락 시 400 응답을 반환해야 한다', async () => {
     const { GET } = await importRoute();
     const request = createRequest({ type: 'statute' }); // id 누락
@@ -177,6 +226,18 @@ describe('GET /api/citation', () => {
     expect(body.success).toBe(true);
     expect(body.data.verified).toBe(false);
     expect(body.data.fullText).toContain('원문을 확인');
+  });
+
+  it('공개 페이지에 없는 조문은 연결 문제라고 하지 않고 찾지 못했다고 알려야 한다', async () => {
+    vi.mocked(searchLaw).mockRejectedValue(new Error('fetch failed'));
+    vi.mocked(getPublicLawArticle).mockRejectedValue(new PublicLawNotFoundError('공개 법령 조문 추출 실패'));
+
+    const { GET } = await importRoute();
+    const body = await (await GET(createRequest({ type: 'statute', id: '근로기준법', article: '999' }))).json();
+
+    expect(body.data.verified).toBe(false);
+    expect(body.data.fullText).toContain('찾지 못했습니다');
+    expect(body.data.fullText).not.toContain('불안정');
   });
 
   it('DRF 실패 시 공개 페이지 fallback으로 조문 전문을 반환해야 한다', async () => {

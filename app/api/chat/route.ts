@@ -4,18 +4,30 @@ import { LAW_TOOL_DEFINITIONS, executeLawToolCall } from '@/lib/law/tools';
 import { CLARIFY_TOOL } from '@/lib/zai/tools-schema';
 import { executeToolCall } from '@/lib/chat/tool-executor';
 import { orchestrateChat } from '@/lib/chat/orchestrator';
-import { validateChatRequest } from '@/lib/chat/request-validation';
+import { validateChatRequest, type ChatRequestBody } from '@/lib/chat/request-validation';
+import { ClientDisconnectedError, toUserMessage } from '@/lib/chat/errors';
 import { createSSEStream } from '@/lib/utils/sse';
 import { parseZaiStream, parseZaiTurnStream } from '@/lib/utils/zai-stream';
 
 // 도구 조회 여러 번 + 최종 답변 스트리밍까지 한 요청에서 끝나야 한다 (Fluid Compute 기본 상한)
 export const maxDuration = 300;
 
-export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const { messages, documentContext } = validateChatRequest(body);
+function errorResponse(error: string, status: number): Response {
+  return Response.json({ error }, { status });
+}
 
+export async function POST(request: NextRequest) {
+  let chatRequest: ChatRequestBody;
+  try {
+    chatRequest = validateChatRequest(await request.json());
+  } catch (error) {
+    // JSON 문법 오류는 영어 문구가 그대로 나가지 않게 바꾼다
+    const message = error instanceof SyntaxError ? '요청 형식이 올바르지 않습니다' : toUserMessage(error);
+    return errorResponse(message, 400);
+  }
+
+  try {
+    const { messages, documentContext } = chatRequest;
     const zaiClient = createZaiClient();
 
     const llmTools = [...LAW_TOOL_DEFINITIONS, CLARIFY_TOOL];
@@ -54,12 +66,13 @@ export async function POST(request: NextRequest) {
 
     void orchestrationPromise
       .catch((error) => {
-        const message = error instanceof Error ? error.message : '알 수 없는 오류';
-        writer.write({ type: 'error', message });
+        if (error instanceof ClientDisconnectedError) return;
+        console.error('[chat] 답변 생성 실패:', error);
+        writer.write({ type: 'error', message: toUserMessage(error) });
       })
-      .finally(() => {
-        writer.close();
-      });
+      .finally(() => writer.close())
+      // 오류 안내를 쓰는 사이에 브라우저가 떠난 경우: 알릴 상대가 없다
+      .catch(() => undefined);
 
     return new Response(stream, {
       headers: {
@@ -69,10 +82,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : '��버 오류';
-    return new Response(JSON.stringify({ error: message }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    console.error('[chat] 요청 처리 실패:', error);
+    return errorResponse(toUserMessage(error), 500);
   }
 }

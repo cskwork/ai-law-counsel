@@ -16,6 +16,9 @@ export interface ExtractorDeps {
   mammoth: MammothDep;
 }
 
+/** 올린 파일을 해석할 수 없음 (손상, 암호 등) */
+export class UnreadableDocumentError extends Error {}
+
 /** PDF 버퍼에서 텍스트 추출 */
 export async function extractFromPdf(
   buffer: Buffer,
@@ -25,7 +28,7 @@ export async function extractFromPdf(
     const result = await deps.pdfParse(buffer);
     return result.text;
   } catch {
-    throw new Error('PDF 텍스트 추출에 실패했습니다');
+    throw new UnreadableDocumentError('PDF 텍스트 추출에 실패했습니다');
   }
 }
 
@@ -38,7 +41,7 @@ export async function extractFromDocx(
     const result = await deps.mammoth.extractRawText({ buffer });
     return result.value;
   } catch {
-    throw new Error('DOCX 텍스트 추출에 실패했습니다');
+    throw new UnreadableDocumentError('DOCX 텍스트 추출에 실패했습니다');
   }
 }
 

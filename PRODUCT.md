@@ -24,7 +24,9 @@ The model does not answer from memory: it autonomously calls legal-search tools 
 
 ## Operating Context
 
-- Single-screen chat: suggested questions grouped as 법률 상담 / 문서 작성, free-text composer, document upload (PDF, DOCX, TXT, up to 4.5MB), streaming answer with visible tool-call progress (법령 검색, 판례 검색, ...), sources footer, inline citation cards.
+- Two screens. 질문하기 (`/`): suggested questions grouped as 법률 질문 / 문서 작성, entry to 기한 계산, free-text composer, document upload (PDF, DOCX, TXT, up to 4.5MB), streaming answer with visible tool-call progress (법령 검색, 판례 검색, ...), sources footer, inline citation cards.
+- 기한 계산 (`/deadlines`): pick one of 17 statutory periods, enter a date, get the last day with the counting steps, the quoted article and a calendar file. No model involved; the date stays in the browser.
+- Answers can be copied, saved as text with their sources, or printed.
 - Conversation history lives only in the browser (localStorage, max 50), reachable from a slide-over list.
 - Adjustable reading size (A- / A+) persisted locally.
 - Emergency hotlines (132, 112, 1366, 109) shown deterministically on the empty state.
@@ -38,7 +40,7 @@ The model does not answer from memory: it autonomously calls legal-search tools 
 
 ## Brand Commitments
 
-- Name shown to users: 법률 상담 AI.
+- Name shown to users: 법률 정보 AI (owner decision, 2026-12). Do not use 상담 for what the product does.
 - Disclaimer copy: "본 서비스는 AI 기반 법률 정보 제공이며, 정식 법률 자문이 아닙니다. 문서 분석 결과는 참고용이며, 법적 효력이 없습니다." Keep verbatim.
 - **[inferred]** Voice: calm, precise, polite Korean (합쇼체/해요체 mix already in use), never salesy.
 

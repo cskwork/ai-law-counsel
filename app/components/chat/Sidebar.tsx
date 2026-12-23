@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import type { StoredConversation } from '@/app/types/conversation';
+import type { HistoryProblem } from '@/app/hooks/useConversationHistory';
 import { filterConversations } from '@/lib/chat/filter-conversations';
 
 interface SidebarProps {
@@ -11,10 +12,13 @@ interface SidebarProps {
   isOpen: boolean;
   /** 답변 생성 중에는 전환·새 채팅을 막음 */
   disabled?: boolean;
+  problem?: HistoryProblem | null;
   onClose: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  /** 방금 삭제한 대화 되돌리기 */
+  onRestore?: (conversation: StoredConversation) => void;
   onDeleteAll: () => void;
 }
 
@@ -43,14 +47,17 @@ export function Sidebar({
   activeId,
   isOpen,
   disabled = false,
+  problem = null,
   onClose,
   onSelect,
   onNew,
   onDelete,
+  onRestore,
   onDeleteAll,
 }: SidebarProps) {
   const [query, setQuery] = useState('');
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
+  const [lastDeleted, setLastDeleted] = useState<StoredConversation | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const visible = useMemo(() => filterConversations(conversations, query), [conversations, query]);
@@ -61,6 +68,7 @@ export function Sidebar({
       searchRef.current?.focus({ preventScroll: true });
     } else {
       setConfirmingDeleteAll(false);
+      setLastDeleted(null);
     }
   }, [isOpen]);
 
@@ -78,6 +86,7 @@ export function Sidebar({
     onDeleteAll();
     setConfirmingDeleteAll(false);
     setQuery('');
+    setLastDeleted(null);
   }, [onDeleteAll]);
 
   return (
@@ -85,7 +94,7 @@ export function Sidebar({
       {/* 배경 딤 */}
       <div
         aria-hidden="true"
-        className={`fixed inset-0 z-30 bg-ink/40 transition-opacity duration-300 ${
+        className={`fixed inset-0 z-30 print:hidden bg-ink/40 transition-opacity duration-300 ${
           isOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
         onClick={onClose}
@@ -94,7 +103,7 @@ export function Sidebar({
       <aside
         id="conversation-drawer"
         aria-label="대화 목록"
-        className={`fixed inset-y-0 left-0 z-40 flex w-[min(20rem,88vw)] flex-col bg-ground shadow-lift transition-[transform,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`print:hidden fixed inset-y-0 left-0 z-40 flex w-[min(20rem,88vw)] flex-col bg-ground shadow-lift transition-[transform,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
         }`}
       >
@@ -161,6 +170,12 @@ export function Sidebar({
           </div>
         </div>
 
+        {problem === 'damaged' && (
+          <p className="border-b border-rule bg-warn-tint px-3 py-2.5 text-xs leading-relaxed text-ink">
+            저장된 기록 중 일부를 읽지 못했습니다. 읽지 못한 원본은 지우지 않고 이 브라우저에 따로 보관했습니다.
+          </p>
+        )}
+
         {/* 대화 목록 */}
         <nav aria-label="저장된 대화" className="relative min-h-0 flex-1 overflow-y-auto px-2 py-2 scrollbar-thin">
           {conversations.length === 0 ? (
@@ -207,7 +222,10 @@ export function Sidebar({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDelete(conv.id)}
+                      onClick={() => {
+                        onDelete(conv.id);
+                        setLastDeleted(conv);
+                      }}
                       disabled={disabled && active}
                       className="mr-1 grid min-h-11 w-11 shrink-0 place-items-center self-center rounded-[3px] text-ink-3 transition-[opacity,color,background-color] hover:bg-error-tint hover:text-error focus-visible:opacity-100 disabled:hidden [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
                       title="삭제"
@@ -223,6 +241,22 @@ export function Sidebar({
             </ul>
           )}
         </nav>
+
+        {lastDeleted && onRestore && (
+          <div role="status" className="flex items-center gap-2 border-t border-rule bg-paper px-3 py-1.5 text-xs text-ink">
+            <span className="min-w-0 flex-1 truncate">&ldquo;{lastDeleted.title}&rdquo; 삭제함</span>
+            <button
+              type="button"
+              onClick={() => {
+                onRestore(lastDeleted);
+                setLastDeleted(null);
+              }}
+              className="min-h-11 shrink-0 rounded-[3px] px-2.5 font-sign font-bold text-ink underline underline-offset-4 hover:bg-paper-2"
+            >
+              되돌리기
+            </button>
+          </div>
+        )}
 
         {/* 하단: 전체 삭제 (2단계 확인) */}
         {conversations.length > 0 && (

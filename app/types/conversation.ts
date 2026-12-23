@@ -1,4 +1,4 @@
-import type { ChatEvent } from '@/app/components/chat/MessageList';
+import type { ChatEvent } from '@/lib/chat/thread';
 
 /** 대화 유형 */
 export type ConversationType = 'chat' | 'document-analysis' | 'template-generation';

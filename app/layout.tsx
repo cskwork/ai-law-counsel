@@ -32,17 +32,17 @@ const SITE_URL = 'https://ai-law-counsel.vercel.app';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: '법률 상담 AI',
-  description: '국가법령정보센터 기반 AI 법률 상담 서비스',
+  title: '법률 정보 AI',
+  description: '국가법령정보센터의 법령과 판례를 찾아 근거와 함께 답하고, 법정 기한을 계산하는 AI 법률 정보 서비스',
   icons: {
     icon: '/icon.svg',
     apple: '/icon.svg',
   },
   openGraph: {
-    title: '법률 상담 AI',
-    description: '국가법령정보센터 기반 AI 법률 상담 서비스',
+    title: '법률 정보 AI',
+    description: '국가법령정보센터의 법령과 판례를 찾아 근거와 함께 답하고, 법정 기한을 계산하는 AI 법률 정보 서비스',
     url: SITE_URL,
-    siteName: '법률 상담 AI',
+    siteName: '법률 정보 AI',
     locale: 'ko_KR',
     type: 'website',
     images: [
@@ -50,14 +50,14 @@ export const metadata: Metadata = {
         url: '/og.png',
         width: 1200,
         height: 630,
-        alt: '법률 상담 AI: 민원 창구 앞 번호표와 법령, 판례, 행정규칙을 뜻하는 세 가지 색 안내선',
+        alt: '법률 정보 AI: 민원 창구 앞 번호표와 법령, 판례, 행정규칙을 뜻하는 세 가지 색 안내선',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: '법률 상담 AI',
-    description: '국가법령정보센터 기반 AI 법률 상담 서비스',
+    title: '법률 정보 AI',
+    description: '국가법령정보센터의 법령과 판례를 찾아 근거와 함께 답하고, 법정 기한을 계산하는 AI 법률 정보 서비스',
     images: ['/og.png'],
   },
 };

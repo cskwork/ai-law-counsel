@@ -8,7 +8,7 @@ test.describe('메인 페이지 (/)', () => {
 
   test('페이지 제목과 면책 고지가 표시되어야 한다', async ({ page }) => {
     // 헤더 제목
-    await expect(page.locator('h1')).toContainText('법률 상담 AI');
+    await expect(page.locator('h1')).toContainText('법률 정보 AI');
 
     // 면책 고지 배너
     const disclaimer = page.locator('text=본 서비스는 AI 기반 법률 정보 제공');
@@ -145,7 +145,7 @@ test.describe('반응형 레이아웃', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
 
-    await expect(page.locator('h1')).toContainText('법률 상담 AI');
+    await expect(page.locator('h1')).toContainText('법률 정보 AI');
     await expect(page.locator('text=PDF, DOCX, TXT')).toBeVisible();
   });
 
@@ -153,7 +153,7 @@ test.describe('반응형 레이아웃', () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/');
 
-    await expect(page.locator('h1')).toContainText('법률 상담 AI');
+    await expect(page.locator('h1')).toContainText('법률 정보 AI');
     await expect(page.locator('text=PDF, DOCX, TXT')).toBeVisible();
   });
 });

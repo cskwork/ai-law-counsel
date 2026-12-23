@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { rulesForStatute } from '@/lib/deadline/rules';
 import type { SourceItem } from '@/lib/utils/sse';
 
 const TYPE_CONFIG: Record<SourceItem['type'], { label: string; lineClass: string; textClass: string }> = {
@@ -13,6 +15,10 @@ interface SourcesFooterProps {
 // 근거 목록: 답변 문서에 첨부되는 출처 대장 (안내선 색으로 유형 구분)
 export function SourcesFooter({ sources }: SourcesFooterProps) {
   if (sources.length === 0) return null;
+
+  const deadlineRules = sources
+    .filter((source) => source.type === 'law')
+    .flatMap((source) => rulesForStatute(source.identifier));
 
   return (
     <section aria-label="참조 출처" className="animate-settle">
@@ -53,6 +59,23 @@ export function SourcesFooter({ sources }: SourcesFooterProps) {
             );
           })}
         </ul>
+        {deadlineRules.length > 0 && (
+          <div className="mt-1 border-t border-rule pt-3 print:hidden">
+            <h4 className="font-sign text-xs font-bold text-ink">인용한 조문에 정해진 기한이 있습니다</h4>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {deadlineRules.map((rule) => (
+                <li key={rule.id}>
+                  <Link
+                    href={`/deadlines?rule=${rule.id}`}
+                    className="flex min-h-11 items-center rounded-chip border border-rule-strong bg-paper px-3 text-xs text-ink transition-colors hover:border-ink-3"
+                  >
+                    {rule.title} 기한 계산
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -1,64 +1,40 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useCopy, type CopyState } from '@/app/hooks/useCopy';
 
 interface CopyButtonProps {
   content: string;
 }
 
-// 메시지 복사 버튼 (클릭 -> 체크마크 2초 표시)
+const LABEL: Record<CopyState, string> = {
+  idle: '복사',
+  copied: '복사됨',
+  failed: '복사하지 못했습니다. 글을 직접 선택해 복사하세요',
+};
+
+const ICON: Record<CopyState, { path: string; className: string }> = {
+  idle: { path: 'M6 5.5V3.25h7.25v8H11 M2.75 5.5H10v8H2.75z', className: '' },
+  copied: { path: 'm3 8.5 3.25 3.25L13 4.5', className: 'text-ok' },
+  failed: { path: 'M8 4.5v4.25M8 11.25v.5M8 1.75a6.25 6.25 0 1 0 0 12.5 6.25 6.25 0 0 0 0-12.5Z', className: 'text-error' },
+};
+
+// 메시지 복사 버튼 (결과를 2초 동안 표시)
 export function CopyButton({ content }: CopyButtonProps) {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopied(true);
-      timerRef.current = setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // 클립보드 접근 실패 시 무시
-    }
-  }, [content]);
+  const { state, copy } = useCopy(content);
+  const icon = ICON[state];
 
   return (
     <button
       type="button"
-      onClick={handleCopy}
-      className="grid h-11 w-11 place-items-center rounded-chip text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink"
-      title={copied ? '복사됨' : '복사'}
-      aria-label={copied ? '복사됨' : '복사'}
+      onClick={copy}
+      className="grid h-11 w-11 place-items-center rounded-chip text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink print:hidden"
+      title={LABEL[state]}
+      aria-label={LABEL[state]}
     >
-      {copied ? (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 20 20"
-          fill="currentColor"
-          className="h-4 w-4 text-ok"
-        >
-          <path
-            fillRule="evenodd"
-            d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"
-            clipRule="evenodd"
-          />
-        </svg>
-      ) : (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 20 20"
-          fill="currentColor"
-          className="h-4 w-4"
-        >
-          <path d="M7 3.5A1.5 1.5 0 0 1 8.5 2h3.879a1.5 1.5 0 0 1 1.06.44l3.122 3.12A1.5 1.5 0 0 1 17 6.622V12.5a1.5 1.5 0 0 1-1.5 1.5h-1v-3.379a3 3 0 0 0-.879-2.121L10.5 5.379A3 3 0 0 0 8.379 4.5H7v-1Z" />
-          <path d="M4.5 6A1.5 1.5 0 0 0 3 7.5v9A1.5 1.5 0 0 0 4.5 18h7a1.5 1.5 0 0 0 1.5-1.5v-5.879a1.5 1.5 0 0 0-.44-1.06L9.44 6.439A1.5 1.5 0 0 0 8.378 6H4.5Z" />
-        </svg>
-      )}
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={`h-4 w-4 ${icon.className}`} aria-hidden="true">
+        <path d={icon.path} />
+      </svg>
+      <span className="sr-only" role="status">{state === 'idle' ? '' : LABEL[state]}</span>
     </button>
   );
 }

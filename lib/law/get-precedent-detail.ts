@@ -1,6 +1,15 @@
 import type { LawApiClient } from '@/lib/law/client';
 import type { PrecedentDetail } from '@/lib/law/types';
 
+/** 판례 본문에 섞여 오는 <br/>를 줄바꿈으로 바꾼다. 문장은 건드리지 않는다 */
+function plainText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * 판례 상세 XML 파싱 결과를 PrecedentDetail로 변환
  * 한글 XML 필드명을 영문 인터페이스에 매핑
@@ -18,11 +27,11 @@ export function parsePrecedentDetailXml(
     judgment: String(root.선고 ?? ''),
     courtName: String(root.법원명 ?? ''),
     caseType: String(root.사건종류명 ?? ''),
-    holding: String(root.판시사항 ?? ''),
-    summary: String(root.판결요지 ?? ''),
-    referenceArticles: String(root.참조조문 ?? ''),
-    referencePrecedents: String(root.참조판례 ?? ''),
-    fullText: String(root.판례내용 ?? ''),
+    holding: plainText(root.판시사항),
+    summary: plainText(root.판결요지),
+    referenceArticles: plainText(root.참조조문),
+    referencePrecedents: plainText(root.참조판례),
+    fullText: plainText(root.판례내용),
   };
 }
 

@@ -1,11 +1,12 @@
-import { buildExternalUrl } from '@/lib/citation/builder';
+import { buildExternalUrl, buildPrecedentDetailUrl } from '@/lib/citation/builder';
 import type { CitationType } from '@/lib/citation/types';
 import { createLawApiClient } from '@/lib/law/client';
 import { getLawDetail } from '@/lib/law/get-law-detail';
-import { getPublicLawArticle } from '@/lib/law/get-public-law-article';
+import { PublicLawNotFoundError, getPublicLawArticle } from '@/lib/law/get-public-law-article';
 import { getPrecedentDetail } from '@/lib/law/get-precedent-detail';
 import { normalizeArticleNumber, toLawServiceArticleCode } from '@/lib/law/article-number';
-import { pickLawByName, searchLaw } from '@/lib/law/search-law';
+import { LAW_NAME_LOOKUP_DISPLAY, pickLawByName, searchLaw } from '@/lib/law/search-law';
+import { extractCaseNumber, pickPrecedentByCaseNumber } from '@/lib/law/case-number';
 import { searchPrecedent } from '@/lib/law/search-precedent';
 import type { LawArticle } from '@/lib/law/types';
 
@@ -28,24 +29,45 @@ function isDependencyFailure(err: unknown): boolean {
   return err.name === 'AbortError' || err.message.includes('fetch failed') || err.message.includes('API 요청 실패');
 }
 
-function buildUnavailableResponse(
-  type: CitationType,
-  name: string,
-  articleNumber?: string,
-  externalUrl?: string,
-) {
+const UNAVAILABLE_TEXT = '국가법령정보센터 연결이 불안정하여 전문을 불러오지 못했습니다. 아래 링크에서 원문을 확인하세요.';
+const NOT_FOUND_TEXT = '국가법령정보센터에서 이 법령이나 조문을 찾지 못했습니다. 법령 이름과 조문 번호가 맞는지 아래 링크에서 확인하세요.';
+
+function buildUnverifiedResponse(type: CitationType, name: string, articleNumber: string | undefined, fullText: string) {
   return Response.json({
     success: true,
     data: {
       type,
       name,
       articleNumber,
-      fullText: '국가법령정보센터 연결이 불안정하여 전문을 불러오지 못했습니다. 아래 링크에서 원문을 확인하세요.',
-      externalUrl: externalUrl ?? buildExternalUrl(type, name, articleNumber),
+      fullText,
+      externalUrl: buildExternalUrl(type, name, articleNumber),
       verified: false,
       fetchedAt: new Date().toISOString(),
     },
   });
+}
+
+/** 국가법령정보센터 공개 페이지에서 조문을 읽는다. 읽지 못하면 이유를 돌려준다 */
+async function publicArticleResponse(lawName: string, article?: string): Promise<Response | 'not-found' | 'unavailable'> {
+  if (!article) return 'unavailable';
+  try {
+    const { name, articleNumber, fullText, externalUrl } = await getPublicLawArticle(lawName, article);
+    return Response.json({
+      success: true,
+      data: {
+        type: 'statute',
+        name,
+        articleNumber,
+        fullText,
+        externalUrl,
+        verified: true,
+        fetchedAt: new Date().toISOString(),
+      },
+    });
+  } catch (err: unknown) {
+    console.error('[citation] 공개 페이지 조회 실패:', err instanceof Error ? err.message : String(err));
+    return err instanceof PublicLawNotFoundError ? 'not-found' : 'unavailable';
+  }
 }
 
 export async function GET(request: Request) {
@@ -98,10 +120,13 @@ export async function GET(request: Request) {
 
     if (type === 'statute') {
       // 1단계: 법령명으로 검색 → 법령 ID 해석
-      const searchResult = await searchLaw(client, { query: id, display: 20 });
+      const searchResult = await searchLaw(client, { query: id, display: LAW_NAME_LOOKUP_DISPLAY });
       const lawItem = pickLawByName(searchResult.items, id);
 
       if (!lawItem) {
+        const fallback = await publicArticleResponse(id, normalizedArticle);
+        if (fallback instanceof Response) return fallback;
+
         return Response.json({
           success: true,
           data: {
@@ -128,7 +153,10 @@ export async function GET(request: Request) {
 
       if (article && detail.articles.length > 0) {
         const matched = matchArticle(detail.articles, article)
-          ?? (detail.articles.length === 1 ? detail.articles[0] : undefined);
+          // 단건 조회인데 응답의 조문 번호를 해석할 수 없을 때만 그대로 쓴다. 번호가 다르면 다른 조문이다
+          ?? (detail.articles.length === 1 && !normalizeArticleNumber(detail.articles[0].articleNumber)
+            ? detail.articles[0]
+            : undefined);
 
         if (matched) {
           fullText = matched.articleTitle
@@ -138,7 +166,8 @@ export async function GET(request: Request) {
         }
       }
 
-      if (!fullText && detail.articles.length > 0) {
+      // 조문 번호 없이 법령만 인용한 경우에만 앞부분을 보여 준다
+      if (!article && detail.articles.length > 0) {
         fullText = detail.articles
           .slice(0, 5)
           .map((lawArticle) => lawArticle.articleTitle
@@ -147,14 +176,17 @@ export async function GET(request: Request) {
           .join('\n\n');
       }
     } else if (type === 'precedent') {
-      // 1단계: 사건번호로 검색 → precedentId 해석
-      const searchResult = await searchPrecedent(client, { query: id, display: 3 });
-      const precItem = searchResult.items[0];
+      // 1단계: 사건번호로 검색 → 번호가 정확히 같은 판례만 사용
+      const caseNumber = extractCaseNumber(id);
+      const precItem = caseNumber
+        ? pickPrecedentByCaseNumber((await searchPrecedent(client, { query: caseNumber, display: 20 })).items, caseNumber)
+        : undefined;
 
       if (precItem) {
         const detail = await getPrecedentDetail(client, precItem.precedentId);
         name = detail.caseName || id;
         fullText = detail.fullText || detail.summary || '';
+        externalUrl = buildPrecedentDetailUrl(precItem.precedentId);
       }
     }
 
@@ -173,28 +205,12 @@ export async function GET(request: Request) {
   } catch (err: unknown) {
     if (isDependencyFailure(err)) {
       if (type === 'statute' && normalizedArticle) {
-        try {
-          const fallback = await getPublicLawArticle(id, normalizedArticle);
-
-          return Response.json({
-            success: true,
-            data: {
-              type,
-              name: fallback.name,
-              articleNumber: fallback.articleNumber,
-              fullText: fallback.fullText,
-              externalUrl: fallback.externalUrl,
-              verified: true,
-              fetchedAt: new Date().toISOString(),
-            },
-          });
-        } catch (fallbackError: unknown) {
-          const fallbackDetail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
-          console.error('[citation] 공개 페이지 fallback 실패:', fallbackDetail);
-        }
+        const fallback = await publicArticleResponse(id, normalizedArticle);
+        if (fallback instanceof Response) return fallback;
+        if (fallback === 'not-found') return buildUnverifiedResponse(type, id, normalizedArticle, NOT_FOUND_TEXT);
       }
 
-      return buildUnavailableResponse(type, id, normalizedArticle ?? article);
+      return buildUnverifiedResponse(type, id, normalizedArticle ?? article, UNAVAILABLE_TEXT);
     }
 
     const detail = err instanceof Error ? err.message : String(err);

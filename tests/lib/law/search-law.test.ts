@@ -145,7 +145,8 @@ describe('pickLawByName', () => {
     const items = parseLawSearchXml(lawXml([['1', '난민법'], ['2', '난민법 시행령'], ['3', '민법']])).items;
 
     expect(pickLawByName(items, '민법')?.lawId).toBe('3');
-    expect(pickLawByName(items, '근로 기준법')?.lawId).toBe('1');
+    expect(pickLawByName(items, '난민법시행령')?.lawId).toBe('2');
+    expect(pickLawByName(items, '근로 기준법')).toBeUndefined();
   });
 });
 
@@ -191,5 +192,23 @@ describe('searchLawWithFallback', () => {
     expect(result.items.map((item) => item.lawNameKo)).toEqual(['근로기준법', '근로기준법 시행규칙']);
     expect(result.relatedArticles?.map((article) => article.articleNumber)).toEqual(['28', '30', '5']);
     expect(result.searchNote).toContain('지능형');
+  });
+});
+
+describe('법령 검색 결과의 안전한 사용', () => {
+  it('이름이 같은 법령이 없으면 첫 결과로 대신하지 않는다 ("상법" 검색 시 "…보상등에관한특별조치법")', () => {
+    const items = parseLawSearchXml(lawXml([['1', '1980년해직공무원의보상등에관한특별조치법']])).items;
+    expect(pickLawByName(items, '상법')).toBeUndefined();
+  });
+
+  it('인증값(OC)이 들어 있는 링크는 버린다', () => {
+    const { items } = parseLawSearchXml({
+      LawSearch: {
+        totalCnt: 1,
+        law: { 법령ID: '1', 법령명한글: '민법', 법령상세링크: '/DRF/lawService.do?OC=secret&target=law&MST=1' },
+      },
+    });
+    expect(items[0].detailLink).toBeUndefined();
+    expect(JSON.stringify(items)).not.toContain('secret');
   });
 });

@@ -148,7 +148,8 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
                   </span>
                 )}
               </span>
-              <span className="block whitespace-pre-wrap leading-relaxed text-ink-2">
+              {/* 판결문은 수만 자가 될 수 있으므로 안에서 스크롤한다 */}
+              <span tabIndex={0} role="region" aria-label={`${data.name} 원문`} className="block max-h-80 overflow-y-auto whitespace-pre-wrap leading-relaxed text-ink-2 scrollbar-thin print:max-h-none print:overflow-visible">
                 {data.fullText}
               </span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-dashed border-rule pt-2.5">
@@ -159,7 +160,7 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
                   href={data.externalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="ml-auto inline-flex min-h-11 items-center gap-1 rounded-[3px] border border-sign px-2.5 py-1 font-sign text-xs font-bold text-sign transition-colors hover:bg-sign hover:text-sign-ink"
+                  className="ml-auto inline-flex min-h-11 items-center gap-1 rounded-[3px] border border-sign px-2.5 py-1 font-sign text-xs font-bold text-ink transition-colors hover:bg-sign hover:text-sign-ink"
                 >
                   law.go.kr에서 보기
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" className="h-2.5 w-2.5" aria-hidden="true">

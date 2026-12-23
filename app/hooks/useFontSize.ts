@@ -16,19 +16,25 @@ export function useFontSize() {
 
   // 초기화: localStorage에서 복원
   useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored !== null) {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
       const parsed = Number(stored);
-      if (parsed >= MIN_LEVEL && parsed <= MAX_LEVEL) {
+      if (stored !== null && Number.isInteger(parsed) && parsed >= MIN_LEVEL && parsed <= MAX_LEVEL) {
         setLevel(parsed);
       }
+    } catch {
+      // 저장소 접근 불가 시 기본 크기 사용
     }
   }, []);
 
   // level 변경 시 루트 font-size 적용 + 저장
   useEffect(() => {
     document.documentElement.style.fontSize = `${FONT_SIZES[level]}px`;
-    localStorage.setItem(STORAGE_KEY, String(level));
+    try {
+      localStorage.setItem(STORAGE_KEY, String(level));
+    } catch {
+      // 저장 실패는 무시 (현재 세션에는 적용됨)
+    }
   }, [level]);
 
   const increase = useCallback(() => {

@@ -19,7 +19,8 @@ export function parseLawSearchXml(parsed: Record<string, unknown>): LawSearchRes
 
   const items: LawSearchItem[] = rawItems.map((item) => {
     const rawDetailLink = String(item.법령상세링크 ?? '').trim();
-    const detailLink = rawDetailLink
+    // API가 주는 링크에는 호출자의 인증값(OC)이 들어 있을 수 있으므로 그런 링크는 밖으로 내보내지 않는다
+    const detailLink = rawDetailLink && !/[?&]OC=/i.test(rawDetailLink)
       ? (rawDetailLink.startsWith('http') ? rawDetailLink : `https://www.law.go.kr${rawDetailLink}`)
       : '';
 
@@ -56,14 +57,20 @@ export async function searchLaw(
 /**
  * 법령명 검색 결과에서 이름이 정확히 같은 법령을 고른다 (공백 무시)
  * - "민법" 검색 결과는 "난민법"이 먼저 나오므로 첫 항목을 그대로 쓰면 안 된다
+ * - 이름이 같은 법령이 없으면 고르지 않는다. 다른 법령의 조문을 "검증됨"으로 보여 주는 것보다 못 찾았다고 하는 편이 옳다
  */
 export function pickLawByName(items: readonly LawSearchItem[], lawName: string): LawSearchItem | undefined {
   const compact = (value: string) => value.replace(/\s+/g, '');
   const target = compact(lawName);
   return items.find((item) => compact(item.lawNameKo) === target)
-    ?? items.find((item) => compact(item.lawAbbreviation) === target)
-    ?? items[0];
+    ?? items.find((item) => compact(item.lawAbbreviation) === target);
 }
+
+/**
+ * 법령명으로 찾을 때 한 번에 받을 검색 결과 수 (API 최대값)
+ * - "상법"처럼 짧은 이름은 "보상법"이 들어간 법령 수십 건 뒤에 나온다
+ */
+export const LAW_NAME_LOOKUP_DISPLAY = 100;
 
 /** 법령명처럼 보이는 단어 (예: "근로기준법", "주택임대차보호법") */
 const LAW_NAME_TOKEN = /(법|법률|령|규칙)$/;

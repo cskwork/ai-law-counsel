@@ -2,24 +2,27 @@
 interface StatusBoardProps {
   status: string;
   active: boolean;
-  className?: string;
 }
 
-export function StatusBoard({ status, active, className = '' }: StatusBoardProps) {
+export function StatusBoard({ status, active }: StatusBoardProps) {
   return (
+    // 휴대폰에서는 처리 중일 때만 한 줄을 차지한다 (읽어 주는 문구는 항상 남긴다)
     <div
-      className={`led-board flex h-9 items-center gap-2.5 rounded-chip px-3 ${className}`}
+      className="order-last w-full sm:order-none sm:ml-auto sm:w-60"
       role="status"
       aria-live="polite"
       aria-label={`진행 상태: ${status}`}
     >
-      <span
+      <div
         aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full bg-led shadow-[0_0_6px_rgb(var(--led)/0.8)] ${active ? 'animate-led' : 'opacity-40'}`}
-      />
-      <span aria-hidden="true" className="led-text truncate text-[0.95rem] leading-none">
-        {status}
-      </span>
+        className={`led-board h-9 items-center gap-2.5 rounded-chip px-3 sm:flex ${active ? 'mb-1 mt-1.5 flex sm:my-0' : 'hidden'}`}
+      >
+        <span
+          className={`h-2 w-2 shrink-0 rounded-full bg-led shadow-[0_0_6px_rgb(var(--led)/0.8)] ${active ? 'animate-led' : 'opacity-40'}`}
+        />
+        <span className="led-text truncate text-[0.95rem] leading-none">{status}</span>
+      </div>
+      <span className="sr-only">{status}</span>
     </div>
   );
 }
