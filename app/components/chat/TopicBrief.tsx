@@ -35,7 +35,7 @@ export function TopicBrief({ topic }: TopicBriefProps) {
         )}
       </div>
       <p className="border-t border-rule bg-paper-2 px-4 py-2.5 text-xs leading-relaxed text-ink-2 sm:px-6">
-        조문과 판결 원문으로 미리 확인한 안내입니다. 내 질문에 맞춘 답변은 아래에 나옵니다.
+        공식 원문으로 미리 확인한 안내입니다. 내 질문에 맞춘 답변은 아래에 나옵니다.
       </p>
     </section>
   );
