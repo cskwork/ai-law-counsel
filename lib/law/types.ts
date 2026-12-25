@@ -51,6 +51,14 @@ export interface LawArticle {
   readonly articleContent: string;
 }
 
+/** 법령 별표 */
+export interface LawAppendix {
+  /** "1", "1의2" */
+  readonly appendixNumber: string;
+  readonly appendixTitle: string;
+  readonly appendixContent: string;
+}
+
 /** 법령 상세 정보 */
 export interface LawDetail {
   readonly lawId: string;
@@ -60,6 +68,7 @@ export interface LawDetail {
   readonly promulgationDate: string;
   readonly enforcementDate: string;
   readonly articles: readonly LawArticle[];
+  readonly appendices?: readonly LawAppendix[];
   /** 조문 목차만 반환한 경우 등 LLM에게 알리는 안내 */
   readonly note?: string;
 }

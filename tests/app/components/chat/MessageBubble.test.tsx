@@ -3,6 +3,24 @@ import { render, screen } from '@testing-library/react';
 import { MessageBubble } from '@/app/components/chat/MessageBubble';
 
 describe('MessageBubble', () => {
+  describe('답변 속 전화번호와 볼드', () => {
+    it('상담 기관 번호를 전화 링크로 만든다', () => {
+      render(<MessageBubble role="assistant" content="고용노동부 상담센터 **1350**에 전화하세요." />);
+      expect(screen.getByRole('link', { name: '1350 전화 걸기' })).toHaveAttribute('href', 'tel:1350');
+    });
+
+    it('부호로 끝나는 볼드에 조사가 붙어도 별표를 보여 주지 않는다', () => {
+      const { container } = render(<MessageBubble role="assistant" content={'대략 **"한 달 치 임금"**이므로 **진정(체불 신고)**을 내세요.'} />);
+      expect(container.textContent).not.toContain('**');
+      expect(container.querySelectorAll('strong')).toHaveLength(2);
+    });
+
+    it('할 일 목록에 적힌 조문도 원문을 펼치는 단추로 만든다', () => {
+      render(<MessageBubble role="assistant" content="1. 등기 후에 이사하세요 — 주택임대차보호법 제3조의3 제5항." />);
+      expect(screen.getByRole('button', { name: '주택임대차보호법 제3조의3 제5항' })).toBeInTheDocument();
+    });
+  });
+
   describe('cite: 프로토콜 링크 렌더링', () => {
     it('cite: 링크를 CitationCard 버튼으로 렌더링해야 한다', () => {
       render(

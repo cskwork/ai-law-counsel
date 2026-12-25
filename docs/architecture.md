@@ -26,6 +26,8 @@ AI Law Counsel (shown to users as 법률 정보 AI) is a single Next.js 14 App R
 | Public-page fallback | `lib/law/get-public-law-article.ts` | Reads an article from the public law.go.kr page when the DRF API fails or finds no exact law |
 | Precedent matching | `lib/law/case-number.ts` | Accepts a precedent only when its case number equals the cited one |
 | Source ledger | `lib/chat/sources.ts` | Records what tools returned; selects the sources the answer cites |
+| Checked topics | `lib/chat/topics.ts` | Four topics with a note shown at once, the articles to read first, and the facts the model must not contradict |
+| Answer rendering | `lib/chat/answer-markdown.ts` | Turns plain-text statutes and hotline numbers into links and repairs bold markers; display only, stored text is unchanged |
 | Citation URLs | `lib/citation/builder.ts` | law.go.kr deeplinks for statutes, precedents, rules |
 | `GET /api/citation` | `app/api/citation/route.ts` | Full text for a clicked citation (`maxDuration = 15`, region `icn1`) |
 | `POST /api/upload` | `app/api/upload/route.ts`, `lib/document/` | Type/size validation and text extraction with `pdf-parse` (`lib/document/pdf-reader.ts`; Korean character maps come from `pdfjs-dist/cmaps`, traced into the function by `next.config.mjs`) and `mammoth` |
@@ -44,7 +46,11 @@ sequenceDiagram
   B->>C: POST messages (+ documentContext)
   C->>C: validateChatRequest
   C-->>B: SSE stream opened
-  loop up to 8 rounds, 150 s tool budget
+  opt question matches a checked topic (lib/chat/topics.ts)
+    B->>B: show the checked note at once
+    O->>L: read the topic's fixed articles
+  end
+  loop up to 8 rounds, 60 s tool budget
     O->>Z: messages + 7 tools (stream)
     Z-->>O: content and/or tool calls
     O-->>B: tool_call
@@ -66,7 +72,9 @@ Details of the loop (`lib/chat/orchestrator.ts`):
 - Each turn is streamed. Text is buffered until it reaches 280 characters with no tool call and does not look like a planning sentence; only then is it streamed live. Short preambles before tool calls are never shown.
 - A turn with no tool calls and planning-only text gets one nudge (`MAX_PLANNING_NUDGES = 1`). If the loop ends without a finished answer (rounds, time budget or a second planning reply), a final turn without tools is forced with an instruction to use only what the tools returned.
 - `clarify_situation` ends the request and shows the model's follow-up question to the user.
-- At most 6 tool calls run per round. The final answer is cut at 16,000 characters or when the last 600 characters collapse to 3 or fewer distinct tokens.
+- Answer text passes through `lib/chat/answer-filter.ts` before it is sent: it corrects the claim that a labour-office complaint stops the limitation period (wage and severance questions only) and removes precedents that were listed but not read.
+- Requests use `reasoning_effort: 'high'`; the API default `max` made even tool-choosing turns slow.
+- At most 6 tool calls run per round, in parallel. The final answer is cut at 16,000 characters or when the last 600 characters collapse to 3 or fewer distinct tokens.
 
 ## External dependencies
 

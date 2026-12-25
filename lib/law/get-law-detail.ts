@@ -2,12 +2,13 @@ import {
   composeArticleNumber,
   formatArticleLabel,
   normalizeArticleNumber,
+  parseAppendixNumber,
   toLawServiceArticleCode,
 } from '@/lib/law/article-number';
 import { LAW_NAME_LOOKUP_DISPLAY, pickLawByName, searchLaw } from '@/lib/law/search-law';
 import { toArray } from '@/lib/utils/array';
 import type { LawApiClient, LawDetailUrlOptions } from '@/lib/law/client';
-import type { LawArticle, LawDetail } from '@/lib/law/types';
+import type { LawAppendix, LawArticle, LawDetail } from '@/lib/law/types';
 
 type XmlNode = Record<string, unknown>;
 
@@ -57,6 +58,31 @@ function composeArticleContent(item: XmlNode): string {
   return lines.join('\n');
 }
 
+/** 별표 본문의 표 테두리와 빈 줄을 걷어 낸다. 글자는 바꾸지 않는다 */
+function plainAppendix(value: unknown): string {
+  return textOf(value)
+    .replace(/[\u2500-\u257F]+/g, ' ')
+    .split('\n')
+    .map((line) => line.trim().replace(/[ \t]{3,}/g, '  '))
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** 별표 본문 (서식은 빈 양식이므로 제외) */
+function parseAppendices(root: XmlNode): LawAppendix[] {
+  const container = root.별표 as XmlNode | undefined;
+  return nodes(container?.별표단위)
+    .filter((item) => (textOf(item.별표구분) || '별표') === '별표')
+    .map((item) => {
+      const branch = Number(textOf(item.별표가지번호)) || 0;
+      return {
+        appendixNumber: `${Number(textOf(item.별표번호)) || 0}${branch ? `의${branch}` : ''}`,
+        appendixTitle: textOf(item.별표제목),
+        appendixContent: plainAppendix(item.별표내용),
+      };
+    });
+}
+
 /**
  * 법령 상세 XML 파싱 결과를 LawDetail로 변환
  * 기본정보 및 조문 데이터를 영문 인터페이스에 매핑
@@ -80,6 +106,8 @@ export function parseLawDetailXml(parsed: Record<string, unknown>): LawDetail {
     articleContent: composeArticleContent(item),
   }));
 
+  const appendices = parseAppendices(root);
+
   return {
     lawId: textOf(info.법령ID),
     lawNameKo: textOf(info.법령명_한글),
@@ -88,6 +116,7 @@ export function parseLawDetailXml(parsed: Record<string, unknown>): LawDetail {
     promulgationDate: textOf(info.공포일자),
     enforcementDate: textOf(info.시행일자),
     articles,
+    ...(appendices.length > 0 ? { appendices } : {}),
   };
 }
 
@@ -119,7 +148,21 @@ export interface LawArticlesRequest {
   readonly lawName?: string;
   /** "23", "제28조", "43의2" 등 */
   readonly articles?: readonly string[];
+  /** 별표 번호: "1", "별표 1", "1의2" */
+  readonly appendices?: readonly string[];
 }
+
+/** 별표 번호 입력을 배열로 정규화 */
+export function normalizeAppendixList(input: unknown): string[] {
+  const raw = Array.isArray(input) ? input : input === undefined || input === null ? [] : [input];
+  const normalized = raw
+    .map((value) => parseAppendixNumber(`별표${String(value).replace(/^\s*별표/, '')}`))
+    .filter((value): value is string => Boolean(value));
+  return Array.from(new Set(normalized));
+}
+
+/** 별표 본문 최대 길이 (LLM 컨텍스트 보호) */
+const MAX_APPENDIX_LENGTH = 6_000;
 
 /** 조문 번호 입력을 배열로 정규화 ("23, 28" 같은 문자열도 허용) */
 export function normalizeArticleList(input: unknown): string[] {
@@ -160,16 +203,34 @@ export async function getLawArticles(
 
   const articleNumbers = (request.articles ?? []).slice(0, MAX_ARTICLES_PER_REQUEST);
 
-  if (articleNumbers.length === 0) {
-    const detail = await getLawDetail(client, lawId);
+  const appendixNumbers = request.appendices ?? [];
+  // 별표는 조문처럼 하나만 골라 받을 수 없어 법령 전체를 받아 필요한 것만 남긴다
+  const whole = appendixNumbers.length > 0 || articleNumbers.length === 0
+    ? await getLawDetail(client, lawId)
+    : undefined;
+  const appendices = (whole?.appendices ?? [])
+    .filter((appendix) => appendixNumbers.includes(appendix.appendixNumber))
+    .map((appendix) => ({ ...appendix, appendixContent: appendix.appendixContent.slice(0, MAX_APPENDIX_LENGTH) }));
+
+  if (whole && articleNumbers.length === 0) {
+    const { appendices: allAppendices, ...detail } = whole;
+    if (appendixNumbers.length > 0) {
+      return {
+        ...detail,
+        articles: [],
+        appendices,
+        ...(appendices.length < appendixNumbers.length ? { note: '요청한 별표 중 찾지 못한 것이 있습니다.' } : {}),
+      };
+    }
     return {
       ...detail,
+      ...(allAppendices ? { appendices: allAppendices.map((appendix) => ({ ...appendix, appendixContent: '' })) } : {}),
       articles: detail.articles.slice(0, MAX_INDEX_ARTICLES).map((article) => ({
         articleNumber: article.articleNumber,
         articleTitle: article.articleTitle,
         articleContent: '',
       })),
-      note: '조문 목차(번호·제목)만 표시했습니다. 본문이 필요한 조문은 articles 인자에 조문 번호를 넣어 다시 조회하세요.',
+      note: '조문 목차(번호·제목)만 표시했습니다. 본문이 필요한 조문은 articles에, 별표는 appendices에 번호를 넣어 다시 조회하세요.',
     };
   }
 
@@ -192,10 +253,16 @@ export async function getLawArticles(
     }
   });
 
-  const base = details[0];
+  appendixNumbers
+    .filter((number) => !appendices.some((appendix) => appendix.appendixNumber === number))
+    .forEach((number) => missing.push(`별표 ${number}`));
+
+  const { appendices: _unrequested, ...base } = details[0];
+  void _unrequested;
   return {
     ...base,
     articles: found,
-    ...(missing.length > 0 ? { note: `다음 조문은 찾지 못했습니다: ${missing.join(', ')}` } : {}),
+    ...(appendices.length > 0 ? { appendices } : {}),
+    ...(missing.length > 0 ? { note: `다음은 찾지 못했습니다: ${missing.join(', ')}` } : {}),
   };
 }

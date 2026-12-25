@@ -4,7 +4,7 @@ import { createLawApiClient } from '@/lib/law/client';
 import { getLawDetail } from '@/lib/law/get-law-detail';
 import { PublicLawNotFoundError, getPublicLawArticle } from '@/lib/law/get-public-law-article';
 import { getPrecedentDetail } from '@/lib/law/get-precedent-detail';
-import { normalizeArticleNumber, toLawServiceArticleCode } from '@/lib/law/article-number';
+import { normalizeArticleNumber, parseAppendixNumber, toLawServiceArticleCode } from '@/lib/law/article-number';
 import { LAW_NAME_LOOKUP_DISPLAY, pickLawByName, searchLaw } from '@/lib/law/search-law';
 import { extractCaseNumber, pickPrecedentByCaseNumber } from '@/lib/law/case-number';
 import { searchPrecedent } from '@/lib/law/search-precedent';
@@ -30,6 +30,7 @@ function isDependencyFailure(err: unknown): boolean {
 }
 
 const UNAVAILABLE_TEXT = '국가법령정보센터 연결이 불안정하여 전문을 불러오지 못했습니다. 아래 링크에서 원문을 확인하세요.';
+const APPENDIX_TEXT = '별표는 표와 그림이 섞여 있어 이 화면에 옮기지 못했습니다. 아래 링크를 누르면 국가법령정보센터의 별표 원문이 바로 열립니다.';
 const NOT_FOUND_TEXT = '국가법령정보센터에서 이 법령이나 조문을 찾지 못했습니다. 법령 이름과 조문 번호가 맞는지 아래 링크에서 확인하세요.';
 
 function buildUnverifiedResponse(type: CitationType, name: string, articleNumber: string | undefined, fullText: string) {
@@ -49,7 +50,7 @@ function buildUnverifiedResponse(type: CitationType, name: string, articleNumber
 
 /** 국가법령정보센터 공개 페이지에서 조문을 읽는다. 읽지 못하면 이유를 돌려준다 */
 async function publicArticleResponse(lawName: string, article?: string): Promise<Response | 'not-found' | 'unavailable'> {
-  if (!article) return 'unavailable';
+  if (!article || parseAppendixNumber(article)) return 'unavailable';
   try {
     const { name, articleNumber, fullText, externalUrl } = await getPublicLawArticle(lawName, article);
     return Response.json({
@@ -75,7 +76,8 @@ export async function GET(request: Request) {
   const type = url.searchParams.get('type') as CitationType | null;
   const id = url.searchParams.get('id');
   const article = url.searchParams.get('article') ?? undefined;
-  const normalizedArticle = article ? normalizeArticleNumber(article) : undefined;
+  const appendix = article ? parseAppendixNumber(article) : undefined;
+  const normalizedArticle = appendix ? `별표${appendix}` : article ? normalizeArticleNumber(article) : undefined;
 
   if (!type || !id) {
     return Response.json(
@@ -142,16 +144,21 @@ export async function GET(request: Request) {
       }
 
       name = lawItem.lawNameKo || id;
-      externalUrl = lawItem.detailLink || externalUrl;
+      externalUrl = appendix ? buildExternalUrl(type, name, normalizedArticle) : lawItem.detailLink || externalUrl;
 
       // 2단계: 법령 ID + JO 단건 조회로 조문 전문 확보
       const detail = await getLawDetail(client, lawItem.lawId, {
         lawIdentifierType: 'ID',
-        articleJo: article ? toLawServiceArticleCode(article) : undefined,
+        articleJo: article && !appendix ? toLawServiceArticleCode(article) : undefined,
       });
       name = detail.lawNameKo || name;
 
-      if (article && detail.articles.length > 0) {
+      if (appendix) {
+        const matched = detail.appendices?.find((item) => item.appendixNumber === appendix);
+        fullText = matched?.appendixContent
+          ? [matched.appendixTitle, matched.appendixContent].filter(Boolean).join('\n')
+          : '';
+      } else if (article && detail.articles.length > 0) {
         const matched = matchArticle(detail.articles, article)
           // 단건 조회인데 응답의 조문 번호를 해석할 수 없을 때만 그대로 쓴다. 번호가 다르면 다른 조문이다
           ?? (detail.articles.length === 1 && !normalizeArticleNumber(detail.articles[0].articleNumber)
@@ -196,7 +203,7 @@ export async function GET(request: Request) {
         type,
         name,
         articleNumber,
-        fullText: fullText || '해당 내용을 찾을 수 없습니다.',
+        fullText: fullText || (appendix ? APPENDIX_TEXT : '해당 내용을 찾을 수 없습니다.'),
         externalUrl,
         verified: fullText.length > 0,
         fetchedAt: new Date().toISOString(),
@@ -210,7 +217,7 @@ export async function GET(request: Request) {
         if (fallback === 'not-found') return buildUnverifiedResponse(type, id, normalizedArticle, NOT_FOUND_TEXT);
       }
 
-      return buildUnverifiedResponse(type, id, normalizedArticle ?? article, UNAVAILABLE_TEXT);
+      return buildUnverifiedResponse(type, id, normalizedArticle ?? article, appendix ? APPENDIX_TEXT : UNAVAILABLE_TEXT);
     }
 
     const detail = err instanceof Error ? err.message : String(err);

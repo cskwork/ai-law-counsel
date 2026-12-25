@@ -11,7 +11,7 @@ With autonomous tool calling, GLM sometimes stopped with only a plan ("이제 �
 
 In `lib/chat/orchestrator.ts`:
 
-- Run at most `MAX_TOOL_ROUNDS = 8` rounds and stop starting new rounds after `TOOL_PHASE_BUDGET_MS = 150_000`.
+- Run at most `MAX_TOOL_ROUNDS = 8` rounds and stop starting new rounds after `TOOL_PHASE_BUDGET_MS = 60_000` (150 s until 2026-12-25; users waited up to four minutes).
 - Classify a tool-free reply with `isPlanningMessage` (`lib/chat/answer-guard.ts`: empty, or at most 600 characters ending in a "will search/check" verb form or a colon). Send one nudge; if the loop still ends without an answer, call the model once more **without tools** and an instruction to answer only from what the tools returned.
 - Stream text live only after 280 characters without a tool call that do not look like a plan, so preambles stay hidden.
 - Cut the stream with a notice when `isDegenerateRepetition` fires (last 600 characters, at least 40 tokens, 3 or fewer distinct) or the answer passes 16,000 characters.

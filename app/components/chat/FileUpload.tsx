@@ -20,6 +20,8 @@ export interface UploadResult {
 interface FileUploadProps {
   onUploadComplete: (result: UploadResult) => void;
   disabled?: boolean;
+  /** 아이콘만 보여 준다 */
+  compact?: boolean;
 }
 
 /** 파일 확장자 추출 */
@@ -36,7 +38,7 @@ function formatSize(bytes: number): string {
 }
 
 // 파일 업로드 (드래그 앤 드롭 + 클릭)
-export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
+export function FileUpload({ onUploadComplete, disabled, compact = false }: FileUploadProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -118,7 +120,7 @@ export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
         onClick={openFileDialog}
         onKeyDown={handleKeyDown}
         className={`
-          inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-chip border border-dashed px-2.5 py-1.5 text-xs transition-colors
+          inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center justify-center gap-2 rounded-chip border border-dashed px-2.5 py-1.5 text-xs transition-colors
           ${dragOver
             ? 'border-way-law bg-way-law-tint text-ink'
             : 'border-transparent text-ink-2 hover:border-rule-strong hover:bg-paper-2'}
@@ -139,21 +141,34 @@ export function FileUpload({ onUploadComplete, disabled }: FileUploadProps) {
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
             </svg>
-            문서 분석 중...
+            <span className={compact ? 'sr-only' : undefined}>문서 분석 중...</span>
           </span>
         ) : (
           <>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 10.5V2.5M5 5.5l3-3 3 3M2.5 10v2.25c0 .69.56 1.25 1.25 1.25h8.5c.69 0 1.25-.56 1.25-1.25V10" />
             </svg>
-            <span className="font-sign font-bold text-ink">PDF, DOCX, TXT</span>
-            <span className="sm:hidden">첨부</span>
-            <span className="hidden truncate sm:inline">파일을 여기에 끌어놓거나 클릭하세요</span>
+            {!compact && (
+              <>
+                <span className="flex flex-wrap gap-x-1.5">
+                  <span className="whitespace-nowrap font-sign font-bold text-ink">PDF, DOCX, TXT</span>
+                  <span className="whitespace-nowrap sm:hidden">첨부</span>
+                </span>
+                <span className="hidden truncate sm:inline">파일을 여기에 끌어놓거나 클릭하세요</span>
+              </>
+            )}
           </>
         )}
       </div>
       {error && (
-        <p role="alert" className="px-2.5 pb-1.5 text-xs text-error">{error}</p>
+        <p
+          role="alert"
+          className={compact
+            ? 'absolute inset-x-0 bottom-full border-t border-rule bg-error-tint px-4 py-2.5 text-center text-sm text-error'
+            : 'px-2.5 pb-1.5 text-xs text-error'}
+        >
+          {error}
+        </p>
       )}
     </div>
   );

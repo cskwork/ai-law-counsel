@@ -5,6 +5,7 @@
  */
 import type { SSEEvent, SourceItem } from '@/lib/utils/sse';
 import { toolLabel } from './tool-labels';
+import { findTopics, type LegalTopic } from './topics';
 
 export interface ChatEvent {
   id: string;
@@ -133,14 +134,22 @@ export interface ProcessStep {
 
 export type ThreadItem =
   | { readonly kind: 'message'; readonly event: ChatEvent; readonly ticketNo?: number; readonly sources?: SourceItem[] }
+  | { readonly kind: 'brief'; readonly id: string; readonly topic: LegalTopic }
   | { readonly kind: 'process'; readonly id: string; readonly steps: readonly ProcessStep[] }
   | { readonly kind: 'sources'; readonly id: string; readonly sources: SourceItem[] };
 
-/** 이벤트를 화면 단위로 묶는다: 도구 호출과 결과를 짝지어 한 묶음으로, 답변에는 그 출처를 붙인다 */
+/** 첨부 문서와 함께 보낸 질문 ("[계약서.pdf] ...") */
+const ASKED_WITH_DOCUMENT = /^\[[^\]]+\.(?:pdf|docx|txt)\]\s/i;
+
+/**
+ * 이벤트를 화면 단위로 묶는다: 도구 호출과 결과를 짝지어 한 묶음으로, 답변에는 그 출처를 붙인다
+ * - 미리 확인해 둔 주제의 질문에는 안내문을 바로 뒤에 붙인다 (대화마다 주제당 한 번)
+ */
 export function groupThread(events: readonly ChatEvent[]): ThreadItem[] {
   const items: ThreadItem[] = [];
   let ticketNo = 0;
   let steps: ProcessStep[] | undefined;
+  const briefed = new Set<string>();
 
   events.forEach((event, index) => {
     if (event.type === 'tool_call' || event.type === 'tool_result') {
@@ -176,6 +185,12 @@ export function groupThread(events: readonly ChatEvent[]): ThreadItem[] {
       ticketNo: event.role === 'user' ? ++ticketNo : undefined,
       sources: next?.type === 'sources' ? next.sources : undefined,
     });
+    if (event.role !== 'user' || ASKED_WITH_DOCUMENT.test(event.content)) return;
+    for (const topic of findTopics(event.content)) {
+      if (briefed.has(topic.id)) continue;
+      briefed.add(topic.id);
+      items.push({ kind: 'brief', id: `${event.id}-${topic.id}`, topic });
+    }
   });
 
   return items;

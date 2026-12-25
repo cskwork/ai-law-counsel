@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { DeadlineCalculator } from '@/app/components/deadline/DeadlineCalculator';
-import { Disclaimer } from '@/app/components/common/Disclaimer';
 import { SiteHeader } from '@/app/components/common/SiteHeader';
 import { findDeadlineRule } from '@/lib/deadline/rules';
 
@@ -22,7 +21,6 @@ export default function DeadlinesPage({ searchParams }: DeadlinesPageProps) {
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-ground">
-      <Disclaimer />
       <SiteHeader current="deadlines" />
       <main className="mx-auto w-full max-w-6xl flex-1 px-3 pb-14 pt-7 sm:px-5 lg:pt-10">
         <h1 className="font-sign text-[1.65rem] font-extrabold leading-tight tracking-[-0.03em] text-ink sm:text-[2.25rem]">

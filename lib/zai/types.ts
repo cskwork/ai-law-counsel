@@ -67,4 +67,6 @@ export interface ZaiRequestBody {
   stream: boolean;
   tools?: ToolDefinition[];
   tool_choice?: 'auto' | 'none';
+  /** 생각하는 정도. 생략하면 API 기본값이 가장 오래 걸리는 max다 */
+  reasoning_effort?: 'high' | 'max' | 'none';
 }

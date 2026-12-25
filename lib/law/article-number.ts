@@ -83,3 +83,38 @@ export function toLawServiceArticleCode(input: string): string | undefined {
   const [article, subArticle] = normalized.split('-');
   return article.padStart(4, '0') + (subArticle ?? '0').padStart(2, '0');
 }
+
+/** 항 번호(①, ②…) 글자. ①~⑳과 ㉑~㉟은 유니코드 자리가 떨어져 있다 */
+const PARAGRAPH_START = /^\s*[\u2460-\u2473\u3251-\u325F]/;
+const paragraphMark = (paragraph: number): string =>
+  String.fromCharCode(paragraph <= 20 ? 0x2460 + paragraph - 1 : 0x3251 + paragraph - 21);
+
+/** 조문 원문에서 해당 항만 앞뒤와 나눈다. 원문에 그 항이 없으면 undefined */
+export function splitAtParagraph(
+  fullText: string,
+  paragraph: number,
+): { before: string; target: string; after: string } | undefined {
+  const lines = fullText.split('\n');
+  const start = lines.findIndex((line) => line.trimStart().startsWith(paragraphMark(paragraph)));
+  if (start < 0) return undefined;
+  const next = lines.findIndex((line, index) => index > start && PARAGRAPH_START.test(line));
+  const end = next < 0 ? lines.length : next;
+  return {
+    before: lines.slice(0, start).map((line) => `${line}\n`).join(''),
+    target: lines.slice(start, end).join('\n'),
+    after: lines.slice(end).map((line) => `\n${line}`).join(''),
+  };
+}
+
+/** 별표 번호를 "1", "1의2"로 정규화한다. "별표"라는 말이 없으면 조문 번호이므로 undefined */
+export function parseAppendixNumber(input: string): string | undefined {
+  const match = input.replace(/\s+/g, '').match(/^\[?별표(\d+)(?:의(\d+))?\]?$/);
+  if (!match) return undefined;
+  return match[2] ? `${trimLeadingZeros(match[1])}의${trimLeadingZeros(match[2])}` : trimLeadingZeros(match[1]);
+}
+
+/** 조문이나 별표를 사람이 읽는 라벨로 변환 ("제28조", "별표 1") */
+export function formatProvisionLabel(input: string): string | undefined {
+  const appendix = parseAppendixNumber(input);
+  return appendix ? `별표 ${appendix}` : formatArticleLabel(input);
+}

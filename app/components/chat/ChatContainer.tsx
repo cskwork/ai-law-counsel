@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnswerProgress } from './AnswerProgress';
 import { AttachedDocument } from './AttachedDocument';
 import { ChatInput } from './ChatInput';
 import { EmptyState } from './EmptyState';
 import { FileUpload, type UploadResult } from './FileUpload';
 import { MessageList } from './MessageList';
 import { RetryBar } from './RetryBar';
+import { useBelowScreen } from '@/app/hooks/useBelowScreen';
 import type { Message } from '@/app/types/conversation';
 import { buildContextWindow } from '@/lib/chat/context-window';
 import { streamChat } from '@/lib/chat/stream-client';
@@ -64,6 +66,9 @@ export function ChatContainer({
     messages: initialMessages ?? [],
   });
   const [isStreaming, setIsStreaming] = useState(false);
+  /** 이 화면에서 마지막으로 질문을 보낸 시각 (저장된 대화만 열었으면 0) */
+  const [askedAt, setAskedAt] = useState(0);
+  const answerRef = useRef<HTMLDivElement>(null);
   /** 첨부 문서: 떼어 낼 때까지 이어지는 질문에도 함께 보낸다 */
   const [attachedDocument, setAttachedDocument] = useState<DocumentContext | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -106,6 +111,15 @@ export function ChatContainer({
     onStatusChange?.(boardStatus);
   }, [boardStatus, onStatusChange]);
 
+  // 새 대화의 첫 화면은 늘 맨 위에서 시작한다
+  const isEmpty = thread.messages.length === 0;
+  useEffect(() => {
+    if (isEmpty && window.scrollY > 0) window.scrollTo(0, 0);
+  }, [isEmpty]);
+
+  const answerStarted = thread.messages[thread.messages.length - 1]?.role === 'assistant';
+  const answerBelow = useBelowScreen(answerRef, askedAt > 0 && answerStarted);
+
   /** 마지막 메시지가 질문인 대화를 보내고 답변을 이어 붙인다 */
   const requestAnswer = async (question: Thread, document: DocumentContext | null) => {
     let { events } = question;
@@ -124,6 +138,7 @@ export function ChatContainer({
     liveThreadRef.current = question;
     setThread(question);
     setIsStreaming(true);
+    setAskedAt(Date.now());
     // 답변이 오기 전에 창이 닫혀도 질문은 남는다
     onSaveRef.current?.(question.messages, question.events);
 
@@ -206,32 +221,48 @@ export function ChatContainer({
   }, []);
 
   return (
-    <div className="flex h-full flex-col print:block print:h-auto">
-      {thread.messages.length === 0 ? (
-        <div className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+    <div className="flex flex-1 flex-col print:block">
+      {isEmpty ? (
+        <div className="flex-1">
           <EmptyState onPick={handleSend} disabled={isStreaming} />
         </div>
       ) : (
-        <MessageList events={thread.events.filter((event) => event.id !== WELCOME_EVENT.id)} isStreaming={isStreaming} />
+        <MessageList events={thread.events.filter((event) => event.id !== WELCOME_EVENT.id)} isStreaming={isStreaming} answerRef={answerRef} />
       )}
-      {unfinished && (
-        <RetryBar
-          reason={unfinished}
-          exhausted={retryCount >= MAX_RETRIES}
-          documentMissing={askedWithDocument && !retryDocument}
-          onRetry={handleRetry}
-        />
-      )}
-      <div className="shrink-0 border-t border-rule bg-paper pb-[env(safe-area-inset-bottom)] print:hidden">
+      <div className="sticky bottom-0 z-10 border-t border-rule bg-paper pb-[env(safe-area-inset-bottom)] print:hidden">
+        {unfinished && (
+          <RetryBar
+            reason={unfinished}
+            exhausted={retryCount >= MAX_RETRIES}
+            documentMissing={askedWithDocument && !retryDocument}
+            onRetry={handleRetry}
+          />
+        )}
+        {isStreaming && !answerStarted && <AnswerProgress status={boardStatus} startedAt={askedAt} />}
+        {answerBelow && (
+          <div className="mx-auto max-w-6xl px-3 pt-2.5 sm:px-5">
+            <button
+              type="button"
+              onClick={() => answerRef.current?.scrollIntoView({ block: 'start' })}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[4px] border border-sign bg-paper px-4 font-sign text-base font-bold text-ink transition-colors hover:bg-paper-2"
+            >
+              답변이 나왔습니다. 내려가서 보기
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4 shrink-0" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8 3v9.5M4 8.5l4 4 4-4" />
+              </svg>
+            </button>
+          </div>
+        )}
         <ChatInput
           onSend={handleSend}
           onStop={() => abortRef.current?.abort()}
           streaming={isStreaming}
+          compact={!isEmpty}
           draft={draft}
           attachment={attachedDocument && (
             <AttachedDocument document={attachedDocument} onRemove={() => setAttachedDocument(null)} />
           )}
-          tools={<FileUpload onUploadComplete={handleUploadComplete} disabled={isStreaming} />}
+          tools={<FileUpload onUploadComplete={handleUploadComplete} disabled={isStreaming} compact={!isEmpty} />}
         />
       </div>
     </div>

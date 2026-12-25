@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { parseLawDetailXml, getLawDetail, getLawArticles, normalizeArticleList } from '@/lib/law/get-law-detail';
+import { parseLawDetailXml, getLawDetail, getLawArticles, normalizeAppendixList, normalizeArticleList } from '@/lib/law/get-law-detail';
 import { LawApiClient } from '@/lib/law/client';
 
 describe('parseLawDetailXml', () => {
@@ -242,5 +242,47 @@ describe('getLawArticles', () => {
       { articleNumber: '28', articleTitle: '부당해고등의 구제신청', articleContent: '' },
     ]);
     expect(result.note).toContain('articles');
+  });
+});
+
+describe('getLawArticles - 별표', () => {
+  /** 별표 항목 이름은 국가법령정보센터 Open API 안내(별표번호, 별표가지번호, 별표구분, 별표제목, 별표내용)를 따른다 */
+  const DECREE_XML = `<법령><기본정보><법령ID>003058</법령ID><법령명_한글><![CDATA[근로기준법 시행령]]></법령명_한글></기본정보>
+<조문><조문단위><조문번호>7</조문번호><조문여부>조문</조문여부><조문제목>적용범위</조문제목><조문내용>제7조(적용범위) 별표 1과 같다.</조문내용></조문단위></조문>
+<별표><별표단위 별표키="0001"><별표번호>0001</별표번호><별표가지번호>00</별표가지번호><별표구분>별표</별표구분><별표제목><![CDATA[적용하는 법 규정]]></별표제목><별표내용><![CDATA[┌───┐\n│제2장        제26조│\n\n└───┘]]></별표내용></별표단위>
+<별표단위><별표번호>0001</별표번호><별표가지번호>02</별표가지번호><별표구분>별표</별표구분><별표제목>가지</별표제목><별표내용>가지 내용</별표내용></별표단위>
+<별표단위><별표번호>0001</별표번호><별표가지번호>00</별표가지번호><별표구분>서식</별표구분><별표제목>빈 양식</별표제목><별표내용>양식</별표내용></별표단위></별표></법령>`;
+
+  function createDecreeClient() {
+    const client = new LawApiClient('test');
+    vi.spyOn(client, 'fetchAndParse').mockImplementation(async () => client.parseXml(DECREE_XML));
+    return client;
+  }
+
+  it('조문과 함께 요청한 별표의 본문만 돌려준다', async () => {
+    const result = await getLawArticles(createDecreeClient(), { lawId: '003058', articles: ['7'], appendices: ['1'] });
+
+    expect(result.articles.map((article) => article.articleNumber)).toEqual(['7']);
+    expect(result.appendices).toEqual([
+      { appendixNumber: '1', appendixTitle: '적용하는 법 규정', appendixContent: '제2장  제26조' },
+    ]);
+  });
+
+  it('별표만 요청하면 조문 목차를 붙이지 않고, 없는 별표는 밝힌다', async () => {
+    const result = await getLawArticles(createDecreeClient(), { lawId: '003058', appendices: ['1의2', '9'] });
+
+    expect(result.articles).toEqual([]);
+    expect(result.appendices?.map((appendix) => appendix.appendixContent)).toEqual(['가지 내용']);
+    expect(result.note).toContain('별표');
+  });
+
+  it('별표를 요청하지 않으면 조문 결과에 별표를 붙이지 않는다', async () => {
+    const result = await getLawArticles(createDecreeClient(), { lawId: '003058', articles: ['7'] });
+    expect(result.appendices).toBeUndefined();
+  });
+
+  it('별표 번호 입력을 정규화한다', () => {
+    expect(normalizeAppendixList(['1', '별표 1', '1의2', 3])).toEqual(['1', '1의2', '3']);
+    expect(normalizeAppendixList(undefined)).toEqual([]);
   });
 });

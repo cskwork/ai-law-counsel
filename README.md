@@ -53,7 +53,7 @@ flowchart LR
 ```
 
 1. The browser sends the windowed conversation to `POST /api/chat`. The route validates it (`lib/chat/request-validation.ts`) and opens a Server-Sent Events stream (`lib/utils/sse.ts`).
-2. `orchestrateChat` loops: call GLM with 6 legal tools plus `clarify_situation`, run the requested tools against law.go.kr, feed the results back. It stops after 8 rounds or 150 s of tool time, then forces one tool-free "write the final answer" turn.
+2. `orchestrateChat` loops: for four high-risk topics (unreturned deposit, severance pay, unpaid wages, dismissal; `lib/chat/topics.ts`) it first reads a fixed set of articles, then calls GLM with 6 legal tools plus `clarify_situation`, runs the requested tools in parallel against law.go.kr and feeds the results back. It stops after 8 rounds or 60 s of tool time, then forces one tool-free "write the final answer" turn.
 3. Each tool result is recorded in a source ledger. When the answer is done, only sources that the answer actually cites *and* that a tool actually returned are sent as the "참조 출처" (sources) list.
 4. Inline citations use a `cite:` link protocol (`[근로기준법 제23조](cite:statute/근로기준법/23)`). Clicking one calls `GET /api/citation`, which fetches the article text from the DRF API (falling back to the public law.go.kr page) and marks it verified or not.
 
@@ -67,11 +67,14 @@ Details, module map and failure handling: [docs/architecture.md](docs/architectu
 - **API keys never reach the browser.** `ZAI_API_KEY` and `LAW_API_KEY` are read only in server modules (`lib/zai/client.ts`, `lib/law/client.ts`); there are no `NEXT_PUBLIC_` variables, and the browser only talks to the app's own `/api/*` routes. The law.go.kr key travels as the `OC` query parameter on server-side requests only.
 - **The client keeps state; the server is stateless.** History lives in `localStorage` (50 conversations, `lib/chat/conversation-store.ts`) and the client trims what it sends with `buildContextWindow` (`lib/chat/context-window.ts`); the server re-validates the same limits from `lib/constants.ts`.
 
+- **Rules that must not vary are not left to the model.** `lib/chat/answer-filter.ts` rewrites a sentence claiming that a labour-office complaint alone stops the limitation period (Civil Act art. 168), and drops precedents the model listed without reading them. The checked notes in `lib/chat/topics.ts` are shown on screen immediately and given to the model as confirmed facts.
+
 ## Features
 
+- **Checked notes first**: for the four topics above, what to do first, the governing articles and one-tap phone numbers appear as soon as the question is sent, even if the model later fails.
 - **Legal Q&A with tools**: `search_law_articles` (law.go.kr intelligent search, `target=aiSearch`), `search_law`, `get_law_detail`, `search_precedent`, `get_precedent_detail`, `search_administrative_rule`, plus `clarify_situation` for follow-up questions (`lib/law/tools.ts`, `lib/zai/tools-schema.ts`).
 - **Search fallbacks**: a statute-name search with no hits retries with law-name words and intelligent search (`lib/law/search-law.ts`); a precedent search with no case-name hits retries in the judgment body (`lib/law/search-precedent.ts`).
-- **Streaming**: token-by-token SSE, with a status board that names the tool being run, a folded log of what was looked up, and a stop button that keeps the partial answer.
+- **Streaming**: token-by-token SSE, with a status board that names the tool being run, a running clock while waiting, a folded log of what was looked up, and a stop button that keeps the partial answer.
 - **Deadline calculator** (`/deadlines`): 17 statutory periods (unfair dismissal, unpaid wages, lease renewal, online refund, payment order, appeal, inheritance and others). It counts by Civil Act art. 157/159/160/161 or Criminal Procedure Act art. 66, shows each step, quotes the article, and exports an `.ics` calendar file. The date never leaves the browser (`lib/deadline/`). Sources under an answer link to the matching calculation.
 - **Keep an answer**: copy or save as plain text with sources and disclaimer, or print / save as PDF.
 - **Nothing lost midway**: the question is saved before the answer arrives; a reload or dropped connection keeps the partial answer and offers a retry; deleting one conversation can be undone; unreadable stored records are set aside instead of overwritten.
@@ -108,12 +111,12 @@ npm run build         # production build
 npm run test:e2e      # Playwright E2E (starts `next dev` on port 3001; set E2E_PORT to change it)
 ```
 
-Results on 2026-12-23 (macOS, no API keys set):
+Results on 2026-12-25 (macOS, no API keys set):
 
 | Suite | Command | Passed | Failed | Skipped |
 |-------|---------|-------:|-------:|--------:|
-| Vitest | `npm run test:run` | 377 (51 files) | 0 | 0 |
-| Playwright (Chromium) | `npm run test:e2e` | 38 (4 files) | 0 | 0 |
+| Vitest | `npm run test:run` | 466 (55 files) | 0 | 0 |
+| Playwright (Chromium) | `npm run test:e2e` | 42 (5 files) | 0 | 0 |
 
 Lint, `tsc --noEmit` and `npm run build` pass. The same commands run in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and push to `main`.
 
@@ -127,7 +130,7 @@ Unit tests mock the GLM and law.go.kr HTTP calls, so they need no keys or networ
 | Conversation sent to the model | 50 messages / 20,000 characters (newest message always kept) | `lib/constants.ts`, `lib/chat/context-window.ts` |
 | Upload | 4.5 MB; `pdf`, `docx`, `txt` | `lib/constants.ts` |
 | Extracted document text | 50,000 characters | `lib/constants.ts` |
-| Tool rounds per answer | 8 rounds, up to 6 tool calls each, 150 s tool budget | `lib/chat/orchestrator.ts` |
+| Tool rounds per answer | 8 rounds, up to 6 tool calls each, 60 s tool budget | `lib/chat/orchestrator.ts` |
 | law.go.kr request | 10 s timeout, 2 attempts, 300 ms backoff (4xx not retried) | `lib/law/client.ts` |
 | `/api/chat` duration | `maxDuration = 300` s | `app/api/chat/route.ts` |
 
@@ -136,7 +139,7 @@ Unit tests mock the GLM and law.go.kr HTTP calls, so they need no keys or networ
 - Grounding is checked for the **sources list** and citation cards, not for every sentence: the model can still paraphrase a fetched article wrongly. There is no automated answer-quality evaluation.
 - No authentication or rate limiting on `/api/chat`, so each request spends the deployer's Z.ai quota.
 - `lib/mcp/` (MCP client and tool bridge, with tests) is no longer imported by any route since [ADR 0001](docs/adr/0001-direct-law-api-instead-of-mcp.md); `.github/workflows/keep-hf-space-awake.yml` still pings the Hugging Face MCP Space. Both can be removed if MCP is not coming back.
-- Deadlines do not account for public holidays or postal time; the page says so. The 17 periods are data in `lib/deadline/rules.ts` and must be reviewed when the statutes change.
+- Deadlines do not account for public holidays or postal time; the page says so. The 17 periods are data in `lib/deadline/rules.ts` and must be reviewed when the statutes change. So must the four notes in `lib/chat/topics.ts` (checked against law.go.kr on 2026-12-25).
 - Scanned PDFs without a text layer are rejected with an explanation (HTTP 422); there is no OCR.
 - Administrative-rule citations show a law.go.kr search link only; their full text is not fetched.
 

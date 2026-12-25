@@ -13,8 +13,10 @@ import type { SSEEvent } from '@/lib/utils/sse';
 import type { ZaiTurnDelta } from '@/lib/utils/zai-stream';
 import { formatArticleLabel } from '@/lib/law/article-number';
 import { isDegenerateRepetition, isPlanningMessage } from './answer-guard';
-import { createSourceLedger, recordToolResult, selectCitedSources } from './sources';
+import { createAnswerFilter, type AnswerFilter } from './answer-filter';
+import { createSourceLedger, hasReadPrecedent, recordToolResult, selectCitedSources } from './sources';
 import { buildSystemPrompt } from './system-prompt';
+import { findTopics, type LegalTopic } from './topics';
 
 /** 도구 호출 라운드 최대 횟수 (라운드마다 여러 도구를 병렬 호출할 수 있음) */
 export const MAX_TOOL_ROUNDS = 8;
@@ -25,8 +27,8 @@ const MAX_TOOL_CALLS_PER_ROUND = 6;
 /** 계획 문장만 돌아왔을 때 진행을 재촉하는 최대 횟수 */
 const MAX_PLANNING_NUDGES = 1;
 
-/** 도구 단계 시간 예산 (이후에는 수집한 자료로 바로 답변 작성) */
-export const TOOL_PHASE_BUDGET_MS = 150_000;
+/** 도구 단계 시간 예산 (이후에는 수집한 자료로 바로 답변 작성). 급한 사람이 몇 분씩 기다리지 않게 짧게 둔다 */
+export const TOOL_PHASE_BUDGET_MS = 60_000;
 
 /** 도구 호출 없이 이만큼(문자) 쌓이면 실제 답변으로 보고 실시간 전달을 시작 */
 const LIVE_STREAM_THRESHOLD = 280;
@@ -79,19 +81,49 @@ export async function orchestrateChat(
 ): Promise<void> {
   const now = deps.now ?? Date.now;
   const startedAt = now();
+  // 이어지는 질문("며칠이나 걸려요?")에는 주제어가 없으므로 앞선 질문까지 함께 본다
+  const topics = uniqueTopics(userMessages);
   const messages: ChatMessage[] = [
-    { role: 'system', content: buildSystemPrompt(new Date()) },
+    { role: 'system', content: buildSystemPrompt(new Date(), topics) },
     ...userMessages,
   ];
 
   const ledger = createSourceLedger();
+  const output = createAnswerFilter({
+    emit: (content) => emit({ type: 'content', content }),
+    isReadPrecedent: (caseNumber) => hasReadPrecedent(ledger, caseNumber),
+    checkLapse: topics.some((topic) => topic.id === 'severance' || topic.id === 'wage'),
+  });
+
+  /** 도구를 한꺼번에 실행하고, 결과는 요청한 순서대로 대화에 남긴다 */
+  const runTools = async (toolCalls: ToolCall[], content: string) => {
+    // assistant 메시지에 도구 호출 기록을 함께 남겨야 뒤따르는 tool 메시지가 짝을 이룬다
+    messages.push({ role: 'assistant', content, tool_calls: toolCalls });
+    for (const { function: call } of toolCalls) {
+      emit({ type: 'tool_call', name: call.name, args: safeParseJson(call.arguments) });
+    }
+    const results = await Promise.all(toolCalls.map(async ({ function: call }) => {
+      const result = await deps.executeTool(call.name, call.arguments);
+      emit({ type: 'tool_result', name: call.name, summary: summarizeToolResult(call.name, result) });
+      return result;
+    }));
+    toolCalls.forEach((toolCall, index) => {
+      recordToolResult(ledger, toolCall.function.name, results[index]);
+      messages.push({ role: 'tool', content: results[index], tool_call_id: toolCall.id });
+    });
+  };
+
+  // 어떤 조문이 필요한지 이미 아는 주제는 LLM에게 묻기 전에 읽어 둔다
+  const reads = preparedReads(topics);
+  if (reads.length > 0) await runTools(reads, '');
+
   let answer: string | undefined;
   let nudges = 0;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     if (round > 0 && now() - startedAt > TOOL_PHASE_BUDGET_MS) break;
 
-    const turn = await runTurn(messages, emit, deps);
+    const turn = await runTurn(messages, output, deps);
 
     // LLM 응답이 비어있는 경우
     if (!turn) {
@@ -114,14 +146,15 @@ export async function orchestrateChat(
       const content = turn.content.trim();
       if (turn.emitted) {
         // 스트리밍으로 이미 사용자에게 전달된 답변
-        answer = turn.content;
+        answer = output.text;
         break;
       }
 
       const degenerate = isDegenerateRepetition(content);
       if (!degenerate && !isPlanningMessage(content)) {
-        answer = content;
-        emit({ type: 'content', content });
+        output.push(content);
+        output.flush();
+        answer = output.text;
         break;
       }
 
@@ -134,51 +167,23 @@ export async function orchestrateChat(
       break;
     }
 
-    // assistant 메시지에 도구 호출 기록을 함께 남겨야 뒤따르는 tool 메시지가 짝을 이룬다
-    messages.push({
-      role: 'assistant',
-      content: turn.content,
-      tool_calls: toolCalls,
-    });
-
-    for (const toolCall of toolCalls) {
-      const { name, arguments: argsJson } = toolCall.function;
-
-      emit({
-        type: 'tool_call',
-        name,
-        args: safeParseJson(argsJson),
-      });
-
-      // clarify_situation은 사용자에게 직접 질문 전달
-      if (name === 'clarify_situation') {
-        const parsed = safeParseJson(argsJson);
-        const question = String(parsed?.question ?? '추가 정보가 필요합니다.');
-        emit({ type: 'content', content: question });
-        emit({ type: 'done' });
-        return;
-      }
-
-      const result = await deps.executeTool(name, argsJson);
-      recordToolResult(ledger, name, result);
-
-      emit({
-        type: 'tool_result',
-        name,
-        summary: summarizeToolResult(name, result),
-      });
-
-      messages.push({
-        role: 'tool',
-        content: result,
-        tool_call_id: toolCall.id,
-      });
+    // clarify_situation은 사용자에게 직접 질문 전달
+    const clarify = toolCalls.find((call) => call.function.name === 'clarify_situation');
+    if (clarify) {
+      const args = safeParseJson(clarify.function.arguments);
+      emit({ type: 'tool_call', name: 'clarify_situation', args });
+      emit({ type: 'content', content: String(args?.question ?? '추가 정보가 필요합니다.') });
+      emit({ type: 'done' });
+      return;
     }
+
+    await runTools(toolCalls, turn.content);
   }
 
   // 완성된 답변이 없으면 도구 없이 최종 답변 턴을 강제
   if (answer === undefined) {
-    answer = await synthesizeFinalAnswer(messages, emit, deps);
+    await synthesizeFinalAnswer(messages, output, deps);
+    answer = output.text;
   }
 
   const sources = selectCitedSources(answer, ledger);
@@ -186,6 +191,20 @@ export async function orchestrateChat(
     type: 'done',
     ...(sources.length > 0 ? { sources } : {}),
   });
+}
+
+/** 대화 전체에서 나온 주제 (먼저 나온 순서) */
+function uniqueTopics(messages: readonly ChatMessage[]): LegalTopic[] {
+  const questions = messages.filter((message) => message.role === 'user').map((message) => message.content);
+  return Array.from(new Set(questions.flatMap(findTopics)));
+}
+
+/** 주제마다 정해 둔 자료 조회를 LLM의 도구 호출과 같은 모양으로 만든다 */
+function preparedReads(topics: readonly LegalTopic[]): ToolCall[] {
+  const calls = topics.flatMap((topic) => topic.reads).map(({ tool, args }) => ({ name: tool, arguments: JSON.stringify(args) }));
+  return calls
+    .filter((call, index) => calls.findIndex((other) => other.arguments === call.arguments) === index)
+    .map((call, index) => ({ id: `prepared_${index}`, type: 'function', function: call }));
 }
 
 /** 한 번의 LLM 턴 결과 */
@@ -205,7 +224,7 @@ interface TurnResult {
  */
 async function runTurn(
   messages: ChatMessage[],
-  emit: (event: SSEEvent) => void,
+  output: AnswerFilter,
   deps: OrchestratorDeps,
 ): Promise<TurnResult | undefined> {
   if (!deps.zaiStreamTurn) {
@@ -232,10 +251,9 @@ async function runTurn(
 
     content += delta.text;
     if (live) {
-      emit({ type: 'content', content: delta.text });
+      output.push(delta.text);
       if (isDegenerateRepetition(content) || content.length > MAX_ANSWER_CHARS) {
-        emit({ type: 'content', content: DEGENERATE_NOTICE });
-        content += DEGENERATE_NOTICE;
+        output.push(DEGENERATE_NOTICE);
         break;
       }
     } else if (
@@ -245,9 +263,10 @@ async function runTurn(
       && !isDegenerateRepetition(content)
     ) {
       live = true;
-      emit({ type: 'content', content });
+      output.push(content);
     }
   }
+  if (live) output.flush();
 
   const toolCalls: ToolCall[] = Array.from(calls.entries())
     .sort(([a], [b]) => a - b)
@@ -260,13 +279,12 @@ async function runTurn(
 /**
  * 수집한 자료로 최종 답변을 작성하게 한다 (도구 없이 호출)
  * - 스트리밍이 가능하면 토큰 단위로 전달하고, 반복 퇴행·과도한 길이는 중단한다
- * @returns 사용자에게 전달된 최종 답변 텍스트
  */
 async function synthesizeFinalAnswer(
   messages: ChatMessage[],
-  emit: (event: SSEEvent) => void,
+  output: AnswerFilter,
   deps: OrchestratorDeps,
-): Promise<string> {
+): Promise<void> {
   const finalMessages: ChatMessage[] = [
     ...messages,
     { role: 'user', content: FINAL_SYNTHESIS_INSTRUCTION },
@@ -276,26 +294,23 @@ async function synthesizeFinalAnswer(
     let text = '';
     for await (const chunk of deps.zaiStream(finalMessages, [])) {
       text += chunk;
-      emit({ type: 'content', content: chunk });
+      output.push(chunk);
 
       if (isDegenerateRepetition(text) || text.length > MAX_ANSWER_CHARS) {
-        emit({ type: 'content', content: DEGENERATE_NOTICE });
-        return text + DEGENERATE_NOTICE;
+        output.push(DEGENERATE_NOTICE);
+        break;
       }
     }
 
-    if (!text.trim()) {
-      emit({ type: 'content', content: ANSWER_FAILURE_NOTICE });
-      return ANSWER_FAILURE_NOTICE;
-    }
-    return text;
+    if (!text.trim()) output.push(ANSWER_FAILURE_NOTICE);
+    output.flush();
+    return;
   }
 
   const response = await deps.zaiComplete(finalMessages, []);
   const content = (response.choices?.[0]?.message?.content ?? '').trim();
-  const finalText = isPlanningMessage(content) ? ANSWER_FAILURE_NOTICE : content;
-  emit({ type: 'content', content: finalText });
-  return finalText;
+  output.push(isPlanningMessage(content) ? ANSWER_FAILURE_NOTICE : content);
+  output.flush();
 }
 
 /** JSON 문자열을 안전하게 파싱 */
@@ -323,6 +338,9 @@ export function summarizeToolResult(toolName: string, result: string): string {
       const labels = articles
         .filter((article) => article.articleContent)
         .map((article) => formatArticleLabel(String(article.articleNumber ?? '')))
+        .concat((Array.isArray(parsed.appendices) ? parsed.appendices as Array<Record<string, unknown>> : [])
+          .filter((appendix) => appendix.appendixContent)
+          .map((appendix) => `별표 ${appendix.appendixNumber}`))
         .filter(Boolean);
       return labels.length > 0
         ? `${parsed.lawNameKo} ${labels.join('·')} 조회 완료`

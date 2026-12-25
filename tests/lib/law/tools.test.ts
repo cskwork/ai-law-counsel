@@ -92,6 +92,7 @@ describe('local law tools', () => {
       lawId: undefined,
       lawName: '근로기준법',
       articles: ['23', '28', '43-2'],
+      appendices: [],
     });
   });
 

@@ -1,10 +1,15 @@
-import { formatArticleLabel } from '@/lib/law/article-number';
+import { formatArticleLabel, parseAppendixNumber } from '@/lib/law/article-number';
 import type { CitationType } from './types';
 
 const LAW_GO_KR_BASE = 'https://www.law.go.kr';
 
 /** 법령 페이지 URL 생성 (한글주소 형식) */
 export function buildStatuteUrl(lawName: string, articleNumber?: string): string {
+  const appendix = articleNumber ? parseAppendixNumber(articleNumber) : undefined;
+  if (appendix) {
+    return `${LAW_GO_KR_BASE}/법령별표서식/(${encodeURIComponent(lawName)},${encodeURIComponent(`별표${appendix}`)})`;
+  }
+
   const base = `${LAW_GO_KR_BASE}/법령/${encodeURIComponent(lawName)}`;
   const articleLabel = articleNumber ? formatArticleLabel(articleNumber) : undefined;
   if (articleLabel) {
