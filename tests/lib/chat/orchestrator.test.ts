@@ -2,9 +2,10 @@
  * 채팅 오케스트레이터 단위 테스트
  * - 도구 호출 없는 직접 응답, 도구 호출 루프, 최대 라운드 제한, clarify_situation 처리
  */
-import { describe, it, expect, vi } from 'vitest';
-import { orchestrateChat, MAX_TOOL_ROUNDS, TOOL_PHASE_BUDGET_MS, type OrchestratorDeps } from '@/lib/chat/orchestrator';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { orchestrateChat, ANSWER_START_BUDGET_MS, MAX_TOOL_ROUNDS, TOOL_PHASE_BUDGET_MS, type OrchestratorDeps } from '@/lib/chat/orchestrator';
 import type { ChatMessage } from '@/lib/zai/types';
+import type { StreamOptions } from '@/lib/zai/client';
 import type { ZaiTurnDelta } from '@/lib/utils/zai-stream';
 import type { SSEEvent } from '@/lib/utils/sse';
 import { CLARIFY_TOOL } from '@/lib/zai/tools-schema';
@@ -462,6 +463,112 @@ describe('orchestrateChat - 스트리밍 턴', () => {
       { type: 'content', content: '안녕하세요! 무엇을 도와드릴까요?' },
       { type: 'done' },
     ]);
+  });
+});
+
+describe('orchestrateChat - 답 없이 생각만 오래 할 때', () => {
+  const QUICK = '## 한눈에 보기\n모은 자료로 바로 쓴 답변입니다.';
+  const seen: Array<StreamOptions | undefined> = [];
+  const contentOf = (events: SSEEvent[]) => events.filter((e) => e.type === 'content').map((e) => e.content).join('');
+
+  /** 멈추라는 신호가 올 때까지 한 글자도 보내지 않는 LLM */
+  async function* silent(signal?: AbortSignal): AsyncGenerator<never> {
+    await new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+  }
+
+  beforeEach(() => {
+    seen.length = 0;
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const finalStream = async function* (_messages: ChatMessage[], _tools: unknown, options?: StreamOptions) {
+    seen.push(options);
+    if (!options?.quick) yield* silent(options?.signal);
+    yield QUICK;
+  };
+  const withTurn = (zaiStreamTurn: OrchestratorDeps['zaiStreamTurn']): OrchestratorDeps => ({
+    tools: TEST_TOOLS,
+    zaiComplete: vi.fn(),
+    executeTool: vi.fn().mockResolvedValue('{"totalCount":0,"items":[]}'),
+    zaiStreamTurn,
+    zaiStream: finalStream,
+  });
+
+  it('정한 시간까지 답이 시작되지 않으면 요청을 멈추고, 생각 없이 바로 쓰게 한다', async () => {
+    const events: SSEEvent[] = [];
+    const done = orchestrateChat([{ role: 'user', content: '질문' }], (e) => events.push(e), withTurn((_m, _t, options) => silent(options?.signal)));
+
+    await vi.advanceTimersByTimeAsync(ANSWER_START_BUDGET_MS - 1);
+    expect(seen).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+
+    expect(seen).toEqual([{ quick: true }]);
+    expect(contentOf(events)).toBe(QUICK);
+    expect(events[events.length - 1].type).toBe('done');
+  });
+
+  it('도구를 다 쓴 뒤 최종 답변에서 멈춰 있어도 같은 시각에 바로 쓰게 한다', async () => {
+    const events: SSEEvent[] = [];
+    // 계획 문장만 두 번 보내면 최종 답변 단계로 넘어간다
+    const plan = async function* (): AsyncGenerator<ZaiTurnDelta> {
+      await new Promise((resolve) => setTimeout(resolve, 20_000));
+      yield { type: 'content', text: '이제 조문을 상세 조회하겠습니다.' };
+    };
+    const done = orchestrateChat([{ role: 'user', content: '질문' }], (e) => events.push(e), withTurn(plan));
+
+    await vi.advanceTimersByTimeAsync(ANSWER_START_BUDGET_MS);
+    await done;
+
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual({ quick: true });
+    expect(contentOf(events)).toBe(QUICK);
+  });
+
+  it('최종 답변이 줄바꿈만 보내고 멈춰도 바로 쓰게 한다', async () => {
+    const events: SSEEvent[] = [];
+    const deps = withTurn(async function* () { yield { type: 'content', text: '이제 조문을 상세 조회하겠습니다.' }; });
+    deps.zaiStream = async function* (_m, _t, options) {
+      seen.push(options);
+      if (!options?.quick) {
+        yield '\n';
+        yield* silent(options?.signal);
+      }
+      yield QUICK;
+    };
+    const done = orchestrateChat([{ role: 'user', content: '질문' }], (e) => events.push(e), deps);
+
+    await vi.advanceTimersByTimeAsync(ANSWER_START_BUDGET_MS);
+    await done;
+
+    expect(seen[1]).toEqual({ quick: true });
+    expect(contentOf(events).trim()).toBe(QUICK);
+  });
+
+  it('이미 나오고 있는 답변은 시간이 지나도 끊지 않는다', async () => {
+    const events: SSEEvent[] = [];
+    const slow = async function* (_m: ChatMessage[], _t: unknown, options?: StreamOptions): AsyncGenerator<ZaiTurnDelta> {
+      yield { type: 'content', text: `## 한눈에 보기\n${'가'.repeat(300)}` };
+      await new Promise((resolve) => setTimeout(resolve, ANSWER_START_BUDGET_MS + 10_000));
+      options?.signal?.throwIfAborted();
+      yield { type: 'content', text: '끝' };
+    };
+    const done = orchestrateChat([{ role: 'user', content: '질문' }], (e) => events.push(e), withTurn(slow));
+
+    await vi.advanceTimersByTimeAsync(ANSWER_START_BUDGET_MS + 10_000);
+    await done;
+
+    expect(seen).toEqual([]);
+    expect(contentOf(events).endsWith('끝')).toBe(true);
+  });
+
+  it('시간 때문이 아닌 오류는 그대로 알린다', async () => {
+    const broken = async function* (): AsyncGenerator<ZaiTurnDelta> {
+      throw new Error('Z.ai API 오류: 500');
+    };
+    await expect(orchestrateChat([{ role: 'user', content: '질문' }], () => undefined, withTurn(broken))).rejects.toThrow('500');
+    expect(seen).toEqual([]);
   });
 });
 

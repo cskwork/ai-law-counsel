@@ -23,6 +23,16 @@ const MODEL = 'glm-5.2';
  */
 const REASONING_EFFORT = 'high' as const;
 
+/** glm-5.2에서 생각을 끄고 바로 쓰게 하는 값 (docs.z.ai의 reasoning_effort 설명) */
+const NO_REASONING = 'none' as const;
+
+export interface StreamOptions {
+  /** 생각하지 않고 바로 답을 쓴다 (이미 오래 기다린 사람에게) */
+  readonly quick?: boolean;
+  /** 너무 오래 생각하는 요청을 멈추는 신호 */
+  readonly signal?: AbortSignal;
+}
+
 export class ZaiClient {
   private readonly apiKey: string;
 
@@ -63,10 +73,11 @@ export class ZaiClient {
   async streamChat(
     messages: ChatMessage[],
     tools?: ToolDefinition[],
+    { quick = false, signal }: StreamOptions = {},
   ): Promise<Response> {
     const body: ZaiRequestBody = {
       model: MODEL,
-      reasoning_effort: REASONING_EFFORT,
+      reasoning_effort: quick ? NO_REASONING : REASONING_EFFORT,
       messages,
       stream: true,
       ...(tools && tools.length > 0 && { tools, tool_choice: 'auto' as const }),
@@ -79,6 +90,7 @@ export class ZaiClient {
         Authorization: `Bearer ${this.apiKey}`,
       },
       body: JSON.stringify(body),
+      signal,
     });
 
     this.checkResponseStatus(response);

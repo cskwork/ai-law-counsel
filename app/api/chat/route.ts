@@ -49,12 +49,12 @@ export async function POST(request: NextRequest) {
       {
         tools: llmTools,
         zaiComplete: (msgs, tools) => zaiClient.completeChatWithTools(msgs, tools),
-        zaiStream: async function* (msgs, tools) {
-          const streamResponse = await zaiClient.streamChat(msgs, tools);
+        zaiStream: async function* (msgs, tools, options) {
+          const streamResponse = await zaiClient.streamChat(msgs, tools, options);
           yield* parseZaiStream(streamResponse);
         },
-        zaiStreamTurn: async function* (msgs, tools) {
-          const streamResponse = await zaiClient.streamChat(msgs, tools);
+        zaiStreamTurn: async function* (msgs, tools, options) {
+          const streamResponse = await zaiClient.streamChat(msgs, tools, options);
           yield* parseZaiTurnStream(streamResponse);
         },
         executeTool: (name, args) =>
