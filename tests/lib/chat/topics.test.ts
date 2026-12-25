@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findTopics } from '@/lib/chat/topics';
 import { findDeadlineRule } from '@/lib/deadline/rules';
+import { buildSystemPrompt } from '@/lib/chat/system-prompt';
 
 const ids = (question: string) => findTopics(question).map((topic) => topic.id);
 
@@ -76,6 +77,24 @@ describe('findTopics', () => {
     '다른 일이거나 반대편에서 묻는 질문에는 안내를 띄우지 않는다: %s',
     (question) => expect(ids(question)).toEqual([]),
   );
+
+  it('해고 안내는 시행령 제7조의2대로 날마다 세고, 본인도 직원 수에 넣는다', () => {
+    const [dismissal] = findTopics('직원 4명인 회사에서 갑자기 해고당했습니다');
+    const method = dismissal.points.find((point) => point.includes('cite:statute/근로기준법 시행령/7의2'));
+    expect(method).toContain('회사가 문을 연 날 가운데 직원이 5명 이상이던 날이 절반을 넘으면');
+    expect(method).toMatch(/주휴일[^.]*뺍니다\(\[대법원 2020도16228\]/);
+    expect(dismissal.points.join('\n')).toMatch(/해고된 본인[^.]*직원 수에 넣습니다/);
+    expect(dismissal.reads).toContainEqual({ tool: 'get_precedent_detail', args: { precedentId: '235109' } });
+    expect(dismissal.reads.flatMap((read) => read.args.articles ?? [])).toContain('7의2');
+    expect(buildSystemPrompt(new Date('2026-12-25T00:00:00Z'), [dismissal])).toContain(method);
+  });
+
+  it('퇴직금 시효는 14일 뒤가 아니라 퇴직한 다음 날부터 센다고 알리고, 근거 판결을 미리 읽는다', () => {
+    const [severance] = findTopics('퇴직금을 못 받았어요. 언제까지 청구해야 하나요?');
+    const lapse = severance.points.find((point) => point.includes('cite:precedent/2001다24051'));
+    expect(lapse).toContain('퇴직한 다음 날부터');
+    expect(severance.reads).toContainEqual({ tool: 'get_precedent_detail', args: { precedentId: '192640' } });
+  });
 
   it('안내 문장마다 근거 인용이 있거나 행동 안내이고, 연결한 기한 규칙이 있다', () => {
     for (const topic of [...findTopics('해고 퇴직금 못 받음'), ...findTopics('보증금 못 받음'), ...findTopics('임금 체불')]) {

@@ -488,7 +488,7 @@ describe('orchestrateChat - 미리 확인한 주제', () => {
     expect(order[0]).toContain('근로자퇴직급여 보장법');
     expect(order[order.length - 1]).toBe('llm');
     expect(firstCall[0].content).toContain('시효가 멈추지 않습니다');
-    expect(firstCall.filter((m) => m.role === 'tool')).toHaveLength(2);
+    expect(firstCall.filter((m) => m.role === 'tool')).toHaveLength(3);
   });
 
   it('진정으로 시효가 중단된다는 답변은 스트리밍 도중에도 화면에 내보내지 않는다', async () => {
