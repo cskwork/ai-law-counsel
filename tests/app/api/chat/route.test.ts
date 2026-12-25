@@ -82,6 +82,21 @@ describe('/api/chat route local law tool wiring', () => {
     expect(mockOrchestrateChat).toHaveBeenCalledOnce();
   });
 
+  it('passes the time limit signal and the quick flag on to the LLM client', async () => {
+    const streamChat = vi.fn().mockResolvedValue(new Response('data: [DONE]\n\n'));
+    mockCreateZaiClient.mockReturnValue({ completeChatWithTools: vi.fn(), streamChat });
+    const { POST } = await import('@/app/api/chat/route');
+    await POST(buildRequest());
+
+    const deps = mockOrchestrateChat.mock.calls[0][2];
+    const { signal } = new AbortController();
+    await deps.zaiStreamTurn([], [], { signal }).next();
+    await deps.zaiStream([], [], { quick: true }).next();
+
+    expect(streamChat).toHaveBeenNthCalledWith(1, [], [], { signal });
+    expect(streamChat).toHaveBeenNthCalledWith(2, [], [], { quick: true });
+  });
+
   it('writes an SSE error event when orchestration fails', async () => {
     mockOrchestrateChat.mockRejectedValueOnce(new Error('upstream failed'));
 

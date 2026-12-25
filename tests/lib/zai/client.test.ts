@@ -167,6 +167,29 @@ describe('ZaiClient', () => {
     });
   });
 
+  describe('streamChat', () => {
+    const sentRequest = () => vi.mocked(global.fetch).mock.calls[0][1] as RequestInit;
+    const messages: ChatMessage[] = [{ role: 'user', content: '테스트' }];
+
+    it('quick이면 생각을 끄고, 아니면 평소대로 생각하게 한다', async () => {
+      mockFetchSuccess(dummyResponse);
+      await new ZaiClient(TEST_API_KEY).streamChat(messages, [], { quick: true });
+      expect(JSON.parse(String(sentRequest().body)).reasoning_effort).toBe('none');
+
+      vi.restoreAllMocks();
+      mockFetchSuccess(dummyResponse);
+      await new ZaiClient(TEST_API_KEY).streamChat(messages);
+      expect(JSON.parse(String(sentRequest().body)).reasoning_effort).toBe('high');
+    });
+
+    it('멈추라는 신호를 요청에 넘긴다', async () => {
+      mockFetchSuccess(dummyResponse);
+      const { signal } = new AbortController();
+      await new ZaiClient(TEST_API_KEY).streamChat(messages, [], { signal });
+      expect(sentRequest().signal).toBe(signal);
+    });
+  });
+
   describe('createZaiClient', () => {
     it('ZAI_API_KEY 환경 변수가 없으면 에러를 던져야 한다', () => {
       const original = process.env.ZAI_API_KEY;

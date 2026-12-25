@@ -7,10 +7,13 @@
  * - LLM이 도구 없이 완성된 답변을 주면 그대로 내보낸다.
  * - "이제 조문을 조회하겠습니다" 같은 계획 문장만 주면 한 번 더 진행을 요청하고,
  *   그래도 답이 없거나 도구 한도·시간 예산에 닿으면 도구 없이 "최종 답변 작성" 턴을 강제한다.
+ * - LLM이 답을 쓰지 않고 생각만 오래 하면 그 요청을 멈추고, 모은 자료로 생각 없이 바로 쓰게 한다.
+ *   그러지 않으면 서버 실행 한도(300초)에서 연결이 끊겨 답을 하나도 받지 못한다.
  */
 import type { ChatMessage, ToolCall, ToolDefinition, ZaiResponse } from '@/lib/zai/types';
 import type { SSEEvent } from '@/lib/utils/sse';
 import type { ZaiTurnDelta } from '@/lib/utils/zai-stream';
+import type { StreamOptions } from '@/lib/zai/client';
 import { formatArticleLabel } from '@/lib/law/article-number';
 import { isDegenerateRepetition, isPlanningMessage } from './answer-guard';
 import { createAnswerFilter, type AnswerFilter } from './answer-filter';
@@ -29,6 +32,9 @@ const MAX_PLANNING_NUDGES = 1;
 
 /** 도구 단계 시간 예산 (이후에는 수집한 자료로 바로 답변 작성). 급한 사람이 몇 분씩 기다리지 않게 짧게 둔다 */
 export const TOOL_PHASE_BUDGET_MS = 60_000;
+
+/** 질문을 받고 이만큼 지나도록 답이 나오기 시작하지 않으면, 생각을 멈추고 바로 쓰게 한다 */
+export const ANSWER_START_BUDGET_MS = 150_000;
 
 /** 도구 호출 없이 이만큼(문자) 쌓이면 실제 답변으로 보고 실시간 전달을 시작 */
 const LIVE_STREAM_THRESHOLD = 280;
@@ -57,9 +63,9 @@ const DEGENERATE_NOTICE = '\n\n(답변 생성이 비정상적으로 반복되어
 /** 오케스트레이터 외부 의존성 (테스트 용이성을 위한 DI) */
 export interface OrchestratorDeps {
   zaiComplete: (messages: ChatMessage[], tools: ToolDefinition[]) => Promise<ZaiResponse>;
-  zaiStream?: (messages: ChatMessage[], tools: ToolDefinition[]) => AsyncGenerator<string>;
+  zaiStream?: (messages: ChatMessage[], tools: ToolDefinition[], options?: StreamOptions) => AsyncGenerator<string>;
   /** 도구를 쓸 수 있는 턴의 스트리밍 (content + tool_call 조각) */
-  zaiStreamTurn?: (messages: ChatMessage[], tools: ToolDefinition[]) => AsyncGenerator<ZaiTurnDelta>;
+  zaiStreamTurn?: (messages: ChatMessage[], tools: ToolDefinition[], options?: StreamOptions) => AsyncGenerator<ZaiTurnDelta>;
   executeTool: (toolName: string, argsJson: string) => Promise<string>;
   /** 법률 도구 + clarify_situation */
   tools: ToolDefinition[];
@@ -81,6 +87,7 @@ export async function orchestrateChat(
 ): Promise<void> {
   const now = deps.now ?? Date.now;
   const startedAt = now();
+  const timeToStart = () => startedAt + ANSWER_START_BUDGET_MS - now();
   // 이어지는 질문("며칠이나 걸려요?")에는 주제어가 없으므로 앞선 질문까지 함께 본다
   const topics = uniqueTopics(userMessages);
   const messages: ChatMessage[] = [
@@ -123,7 +130,8 @@ export async function orchestrateChat(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     if (round > 0 && now() - startedAt > TOOL_PHASE_BUDGET_MS) break;
 
-    const turn = await runTurn(messages, output, deps);
+    const turn = await runTurn(messages, output, deps, timeToStart());
+    if (turn === 'too-slow') break;
 
     // LLM 응답이 비어있는 경우
     if (!turn) {
@@ -182,7 +190,7 @@ export async function orchestrateChat(
 
   // 완성된 답변이 없으면 도구 없이 최종 답변 턴을 강제
   if (answer === undefined) {
-    await synthesizeFinalAnswer(messages, output, deps);
+    await synthesizeFinalAnswer(messages, output, deps, timeToStart());
     answer = output.text;
   }
 
@@ -220,13 +228,14 @@ interface TurnResult {
  * - 스트리밍 가능 시: content를 모아 두다가 도구 호출 없이 충분히 길어지면(= 실제 답변) 그때부터 실시간 전달.
  *   짧은 계획 문장이나 도구 호출 전 머리말은 사용자에게 보내지 않는다.
  * - 스트리밍 불가 시: 비스트리밍 응답을 그대로 돌려준다.
- * @returns 응답 메시지가 없으면 undefined
+ * @returns 응답 메시지가 없으면 undefined, 답을 쓰기 시작하지 않은 채 timeToStart(ms)가 지나면 'too-slow'
  */
 async function runTurn(
   messages: ChatMessage[],
   output: AnswerFilter,
   deps: OrchestratorDeps,
-): Promise<TurnResult | undefined> {
+  timeToStart: number,
+): Promise<TurnResult | 'too-slow' | undefined> {
   if (!deps.zaiStreamTurn) {
     const response = await deps.zaiComplete(messages, deps.tools);
     const message = response.choices?.[0]?.message;
@@ -238,33 +247,42 @@ async function runTurn(
   let live = false;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
 
-  for await (const delta of deps.zaiStreamTurn(messages, deps.tools)) {
-    if (delta.type === 'tool_call') {
-      const call = calls.get(delta.index) ?? { id: '', name: '', arguments: '' };
-      calls.set(delta.index, {
-        id: delta.id || call.id,
-        name: delta.name || call.name,
-        arguments: call.arguments + (delta.arguments ?? ''),
-      });
-      continue;
-    }
-
-    content += delta.text;
-    if (live) {
-      output.push(delta.text);
-      if (isDegenerateRepetition(content) || content.length > MAX_ANSWER_CHARS) {
-        output.push(DEGENERATE_NOTICE);
-        break;
+  const limit = startLimit(timeToStart);
+  try {
+    for await (const delta of deps.zaiStreamTurn(messages, deps.tools, { signal: limit.signal })) {
+      if (delta.type === 'tool_call') {
+        const call = calls.get(delta.index) ?? { id: '', name: '', arguments: '' };
+        calls.set(delta.index, {
+          id: delta.id || call.id,
+          name: delta.name || call.name,
+          arguments: call.arguments + (delta.arguments ?? ''),
+        });
+        continue;
       }
-    } else if (
-      calls.size === 0
-      && content.trim().length >= LIVE_STREAM_THRESHOLD
-      && !isPlanningMessage(content)
-      && !isDegenerateRepetition(content)
-    ) {
-      live = true;
-      output.push(content);
+
+      content += delta.text;
+      if (live) {
+        output.push(delta.text);
+        if (isDegenerateRepetition(content) || content.length > MAX_ANSWER_CHARS) {
+          output.push(DEGENERATE_NOTICE);
+          break;
+        }
+      } else if (
+        calls.size === 0
+        && content.trim().length >= LIVE_STREAM_THRESHOLD
+        && !isPlanningMessage(content)
+        && !isDegenerateRepetition(content)
+      ) {
+        live = true;
+        limit.clear();
+        output.push(content);
+      }
     }
+  } catch (error) {
+    if (!limit.signal.aborted) throw error;
+    return 'too-slow';
+  } finally {
+    limit.clear();
   }
   if (live) output.flush();
 
@@ -276,14 +294,23 @@ async function runTurn(
   return { content, toolCalls, emitted: live };
 }
 
+/** 정한 시간이 지나면 요청을 멈추는 신호. 답이 나오기 시작하면 clear로 푼다 */
+function startLimit(ms: number): { readonly signal: AbortSignal; readonly clear: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(0, ms));
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+}
+
 /**
  * 수집한 자료로 최종 답변을 작성하게 한다 (도구 없이 호출)
  * - 스트리밍이 가능하면 토큰 단위로 전달하고, 반복 퇴행·과도한 길이는 중단한다
+ * - timeToStart(ms) 안에 첫 글자가 나오지 않으면 생각을 끄고 다시 쓰게 한다
  */
 async function synthesizeFinalAnswer(
   messages: ChatMessage[],
   output: AnswerFilter,
   deps: OrchestratorDeps,
+  timeToStart: number,
 ): Promise<void> {
   const finalMessages: ChatMessage[] = [
     ...messages,
@@ -292,15 +319,29 @@ async function synthesizeFinalAnswer(
 
   if (deps.zaiStream) {
     let text = '';
-    for await (const chunk of deps.zaiStream(finalMessages, [])) {
-      text += chunk;
-      output.push(chunk);
+    const write = async (options: StreamOptions, onStart?: () => void) => {
+      for await (const chunk of deps.zaiStream!(finalMessages, [], options)) {
+        text += chunk;
+        // 줄바꿈만 온 것은 아직 답이 시작된 것이 아니다
+        if (text.trim()) onStart?.();
+        output.push(chunk);
 
-      if (isDegenerateRepetition(text) || text.length > MAX_ANSWER_CHARS) {
-        output.push(DEGENERATE_NOTICE);
-        break;
+        if (isDegenerateRepetition(text) || text.length > MAX_ANSWER_CHARS) {
+          output.push(DEGENERATE_NOTICE);
+          break;
+        }
       }
+    };
+
+    const limit = startLimit(timeToStart);
+    try {
+      if (timeToStart > 0) await write({ signal: limit.signal }, limit.clear);
+    } catch (error) {
+      if (!limit.signal.aborted) throw error;
+    } finally {
+      limit.clear();
     }
+    if (!text.trim() && (timeToStart <= 0 || limit.signal.aborted)) await write({ quick: true });
 
     if (!text.trim()) output.push(ANSWER_FAILURE_NOTICE);
     output.flush();
