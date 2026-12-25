@@ -16,6 +16,13 @@ const API_URL = 'https://api.z.ai/api/coding/paas/v4/chat/completions';
 /** 사용 모델 */
 const MODEL = 'glm-5.2';
 
+/**
+ * 생각하는 정도
+ * - API 기본값(max)은 도구를 고르는 짧은 턴에서도 오래 생각해 답변이 몇 분씩 늦어졌다
+ * - high는 glm-5.2에서 생각을 끄지 않는 가장 빠른 단계다 (low와 medium도 high로 처리된다)
+ */
+const REASONING_EFFORT = 'high' as const;
+
 export class ZaiClient {
   private readonly apiKey: string;
 
@@ -27,6 +34,7 @@ export class ZaiClient {
   async completeChat(messages: ChatMessage[]): Promise<ZaiResponse> {
     const body: ZaiRequestBody = {
       model: MODEL,
+      reasoning_effort: REASONING_EFFORT,
       messages,
       stream: false,
     };
@@ -41,6 +49,7 @@ export class ZaiClient {
   ): Promise<ZaiResponse> {
     const body: ZaiRequestBody = {
       model: MODEL,
+      reasoning_effort: REASONING_EFFORT,
       messages,
       stream: false,
       // 도구 목록이 비면(최종 답변 강제) tools 필드를 아예 보내지 않는다
@@ -57,6 +66,7 @@ export class ZaiClient {
   ): Promise<Response> {
     const body: ZaiRequestBody = {
       model: MODEL,
+      reasoning_effort: REASONING_EFFORT,
       messages,
       stream: true,
       ...(tools && tools.length > 0 && { tools, tool_choice: 'auto' as const }),

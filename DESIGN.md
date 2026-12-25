@@ -152,7 +152,7 @@ Restrained institutional neutrals with one committed sign color and a fixed, mea
 
 ## Layout
 
-A fixed app shell of 100dvh: notice strip, sign band, a scrolling middle, and a composer dock pinned to the bottom at every width (safe-area aware). Content aligns to a 72rem (max-w-6xl) container with 12px/20px side padding. The empty state is a two-column grid on large screens (counters left, key art and emergency panel in a 25rem aside) and a single column on phones, where the key art is dropped so the counters come first. The thread is a single ~48rem column: user tickets right-aligned (max 70%), answer documents full column width. On phones the status board takes its own row only while something is happening. A new question is pinned near the top and the answer grows below it; the view never chases the end of the text.
+The document itself scrolls. The composer dock is sticky at the bottom at every width (safe-area aware). From 640px up the notice strip and sign band stay pinned together; on phones only one 52px sign-band row stays, carrying the short notice 법률 자문이 아닙니다 under the name, while the full notice and the 질문하기 / 기한 계산 tabs scroll away. Chrome sizes are fixed in px so A+ enlarges the answer, not the frame. Once a thread starts, the composer folds to a single row. Content aligns to a 72rem (max-w-6xl) container with 12px/20px side padding. The empty state is a two-column grid on large screens (counters left, key art and emergency panel in a 25rem aside) and a single column on phones, where the key art is dropped so the counters come first. The thread is a single ~48rem column: user tickets right-aligned (max 70%), answer documents full column width. On phones the wait strip above the composer replaces the status board. A new question is pinned near the top; when the answer starts, its first line moves to the top unless the reader has scrolled or is reading a counter notice, in which case the dock offers 답변이 나왔습니다. The view never chases the end of the text.
 
 ## Elevation & Depth
 
@@ -189,10 +189,16 @@ Corners are nearly square: 3px for chips and small controls, 4px for panels, inp
 LED glass strip with a dot and the live phrase (접수 대기, 법령 검색 중, 답변 작성 중, 처리 오류); the dot blinks in steps while processing and the board is an aria-live status.
 
 ### Ticket and Document (signature)
-User questions render as a perforated ticket labelled 접수 001, 002 in the LED face; answers render as a paper document with a 답변 header, ruled h2 sections, dot-marked h3, bordered tables and blockquotes, then a 참조 출처 ledger with wayline-coded types. Inline citations are law-blue tinted buttons that expand into an 원문 대조 slip with a 검증됨 stamp or dashed 검증 대기 badge.
+User questions render as a perforated ticket labelled 접수 001, 002 in the LED face; answers render as a paper document with a 답변 header, ruled h2 sections, dot-marked h3, bordered tables and blockquotes, then a 참조 출처 ledger with wayline-coded types. Inline citations are law-blue tinted buttons that expand into an 원문 대조 slip with a 검증됨 stamp or dashed 검증 대기 badge. A citation that names a paragraph (제5항) opens at that paragraph, marked in the law-blue tint; when text is cut off, the edges fade and a line under the text says more follows.
 
 ### Deadline Notice (signature)
 An issued document: the last day in Display, days left on LED glass (a live count, so the LED rule holds), the counting steps on a law-blue line because the statute sets them, the quoted article, cautions, then one filled action (달력 파일로 저장). A passed date is worded as "check", never as "too late".
+
+### Counter Notice (먼저 확인할 것)
+For topics checked in advance, a paper panel with a 1px sign-green outline follows the ticket at once: title, one lead sentence, up to three points with inline citations, outlined phone buttons (icon, office, number), and a footer line saying the tailored answer follows. No fill, so the One Commit Rule holds.
+
+### Wait Strip
+Above the composer while no answer text has arrived: an LED clock counting up each second (a live count, so the LED rule holds), the current step, and the usual duration.
 
 ### Lookup Log
 While tools run, each lookup is a row with its wayline bar. When they finish, the rows fold into one line (법령과 판례를 N번 확인했습니다).

@@ -5,7 +5,7 @@
  *   (검색 결과 목록 전체를 출처로 붙이면 답변과 무관한 판례가 인용된 것처럼 보인다)
  */
 import { buildPrecedentDetailUrl, buildStatuteUrl, buildExternalUrl } from '@/lib/citation/builder';
-import { formatArticleLabel, normalizeArticleNumber } from '@/lib/law/article-number';
+import { formatProvisionLabel, normalizeArticleNumber, parseAppendixNumber } from '@/lib/law/article-number';
 import type { SourceItem } from '@/lib/utils/sse';
 
 interface LawRecord {
@@ -33,7 +33,7 @@ export interface SourceLedger {
   readonly precedents: Map<string, PrecedentRecord>;
   /** 행정규칙명(공백 제거) → 행정규칙 */
   readonly rules: Map<string, RuleRecord>;
-  /** 본문까지 읽은 자료 (답변에 인용 표기가 없을 때의 대체 출처) */
+  /** 본문까지 읽은 자료 (판례 인용 확인과, 답변에 인용 표기가 없을 때의 대체 출처) */
   readonly read: SourceItem[];
 }
 
@@ -84,7 +84,7 @@ function addPrecedent(ledger: SourceLedger, item: Json): PrecedentRecord | undef
 }
 
 function statuteSource(law: LawRecord, articleNumber?: string): SourceItem {
-  const label = articleNumber ? formatArticleLabel(articleNumber) : undefined;
+  const label = articleNumber ? formatProvisionLabel(articleNumber) : undefined;
   return {
     type: 'law',
     name: label ? `${law.lawName} ${label}` : law.lawName,
@@ -146,6 +146,9 @@ export function recordToolResult(ledger: SourceLedger, toolName: string, result:
         const articleNumber = normalizeArticleNumber(str(article.articleNumber));
         if (articleNumber) ledger.read.push(statuteSource(law, articleNumber));
       }
+      for (const appendix of asItems(parsed.appendices)) {
+        if (str(appendix.appendixContent)) ledger.read.push(statuteSource(law, `별표${str(appendix.appendixNumber)}`));
+      }
       break;
     }
     case 'search_precedent': {
@@ -169,6 +172,18 @@ export function recordToolResult(ledger: SourceLedger, toolName: string, result:
   }
 }
 
+/** 본문까지 읽은 판례인지 (검색 목록에서 사건명만 본 판례는 근거로 쓰지 않는다) */
+export function hasReadPrecedent(ledger: SourceLedger, caseNumber: string): boolean {
+  return ledger.read.some((source) =>
+    source.type === 'precedent' && source.identifier.split(/[,\s]+/).includes(caseNumber));
+}
+
+/** 인용 링크의 조문 자리 값을 정규화한다 ("28", "43의2", "별표1") */
+function normalizeProvision(value: string): string | undefined {
+  const appendix = parseAppendixNumber(value);
+  return appendix ? `별표${appendix}` : normalizeArticleNumber(value);
+}
+
 function safeDecode(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -183,6 +198,7 @@ function escapeRegExp(value: string): string {
 
 /**
  * 최종 답변에서 인용한 자료 중 도구로 실제 조회한 것만 출처로 선택
+ * - 판례는 본문까지 읽은 것만 출처가 된다
  * - cite: 링크와 본문 속 "근로기준법 제23조", 사건번호 언급을 모두 인식
  * - 인용 표기가 하나도 없으면 본문까지 읽은 자료를 출처로 사용
  */
@@ -194,10 +210,10 @@ export function selectCitedSources(answer: string, ledger: SourceLedger): Source
     const [type, ...rest] = match[1].split('/').map((segment) => safeDecode(segment).trim());
     if (type === 'statute' && rest[0]) {
       const law = ledger.laws.get(compact(rest[0]));
-      if (law) cited.push(statuteSource(law, rest[1] ? normalizeArticleNumber(rest[1]) : undefined));
+      if (law) cited.push(statuteSource(law, rest[1] ? normalizeProvision(rest[1]) : undefined));
     } else if (type === 'precedent' && rest[0]) {
       const record = ledger.precedents.get(rest.join('/'));
-      if (record) cited.push(precedentSource(record));
+      if (record && hasReadPrecedent(ledger, record.caseNumber)) cited.push(precedentSource(record));
     } else if (type === 'rule' && rest[0]) {
       const record = ledger.rules.get(compact(rest[0]));
       if (record) cited.push(ruleSource(record));
@@ -219,7 +235,7 @@ export function selectCitedSources(answer: string, ledger: SourceLedger): Source
 
   // 3) 본문 속 사건번호 언급
   for (const record of Array.from(ledger.precedents.values())) {
-    if (answer.includes(record.caseNumber)) cited.push(precedentSource(record));
+    if (answer.includes(record.caseNumber) && hasReadPrecedent(ledger, record.caseNumber)) cited.push(precedentSource(record));
   }
 
   const chosen = cited.length > 0 ? cited : ledger.read;

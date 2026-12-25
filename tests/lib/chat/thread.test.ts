@@ -68,6 +68,20 @@ describe('rewindToLastQuestion', () => {
 });
 
 describe('groupThread', () => {
+  it('미리 확인한 주제의 질문 바로 뒤에 안내문을 붙이고, 같은 대화에서는 되풀이하지 않는다', () => {
+    const items = groupThread([
+      user('1', '퇴직금을 못 받았어요'),
+      call('2', 'get_law_detail'),
+      assistant('3'),
+      user('4', '퇴직금을 안 주면 어디에 신고하나요'),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(['message', 'brief', 'process', 'message', 'message']);
+  });
+
+  it('첨부 문서에 관한 질문에는 안내문을 붙이지 않는다', () => {
+    expect(groupThread([user('1', '[계약서.pdf] 보증금을 못 받으면 어떻게 되나요')])).toHaveLength(1);
+  });
+
   it('도구 호출과 결과를 짝지어 한 묶음으로 만들고 답변에 출처를 붙인다', () => {
     const items = groupThread([
       user('1'),

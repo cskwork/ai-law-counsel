@@ -17,8 +17,8 @@ const REASON_TEXT: Record<UnfinishedReason, string> = {
 // 답변을 다 받지 못한 질문을 다시 보내는 안내 줄
 export function RetryBar({ reason, exhausted, documentMissing, onRetry }: RetryBarProps) {
   return (
-    <div className="shrink-0 border-t border-rule bg-error-tint/60 px-4 py-2 print:hidden">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-ink-2">
+    <div className="border-b border-rule bg-error-tint/60 px-4 py-2 print:hidden">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-ink-2">
         {exhausted ? (
           <span>재시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.</span>
         ) : documentMissing ? (

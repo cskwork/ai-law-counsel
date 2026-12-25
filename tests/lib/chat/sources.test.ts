@@ -22,6 +22,9 @@ function ledgerWithDismissalResearch() {
       { precedentId: '999', caseNumber: '2025두1', caseName: '무관한 사건', courtName: '대법원' },
     ],
   }));
+  recordToolResult(ledger, 'get_precedent_detail', JSON.stringify({
+    precedentId: '616245', caseNumber: '2023두54914', caseName: '부당해고구제재심판정취소', courtName: '대법원',
+  }));
   return ledger;
 }
 
@@ -55,7 +58,29 @@ describe('selectCitedSources', () => {
 
     expect(sources).toEqual([
       expect.objectContaining({ name: '근로기준법 제23조' }), // 인용이 없으니 본문을 읽은 자료로 대체
+      expect.objectContaining({ identifier: '2023두54914' }),
     ]);
+  });
+
+  it('검색 목록에서 사건명만 본 판례는 답변에 적혀 있어도 출처가 아니다', () => {
+    const ledger = ledgerWithDismissalResearch();
+
+    const sources = selectCitedSources('근로기준법 제28조, [대법원 2025두1](cite:precedent/2025두1)', ledger);
+
+    expect(sources.map((s) => s.identifier)).toEqual(['근로기준법:28']);
+  });
+
+  it('별표를 읽고 인용하면 별표 원문으로 가는 출처를 만든다', () => {
+    const ledger = createSourceLedger();
+    recordToolResult(ledger, 'get_law_detail', JSON.stringify({
+      lawId: '003058', lawNameKo: '근로기준법 시행령', articles: [],
+      appendices: [{ appendixNumber: '1', appendixTitle: '적용 규정', appendixContent: '제26조' }],
+    }));
+
+    const [source] = selectCitedSources('[근로기준법 시행령 별표 1](cite:statute/근로기준법 시행령/별표1)', ledger);
+
+    expect(source.name).toBe('근로기준법 시행령 별표 1');
+    expect(decodeURIComponent(source.url ?? '')).toBe('https://www.law.go.kr/법령별표서식/(근로기준법 시행령,별표1)');
   });
 
   it('인용 표기가 없으면 본문까지 읽은 자료만 출처로 쓴다', () => {
@@ -63,7 +88,7 @@ describe('selectCitedSources', () => {
 
     const sources = selectCitedSources('일반적인 안내입니다.', ledger);
 
-    expect(sources.map((s) => s.name)).toEqual(['근로기준법 제23조']);
+    expect(sources.map((s) => s.name)).toEqual(['근로기준법 제23조', '대법원 2023두54914 부당해고구제재심판정취소']);
   });
 
   it('get_precedent_detail로 읽은 판례는 대체 출처에 포함된다', () => {

@@ -203,6 +203,23 @@ describe('GET /api/citation', () => {
     expect(body.data.verified).toBe(false);
   });
 
+  it('별표 인용은 별표 본문과 별표 원문 주소를 돌려준다', async () => {
+    vi.mocked(searchLaw).mockResolvedValue({
+      totalCount: 1,
+      items: [{ lawId: '003058', lawNameKo: '근로기준법 시행령', lawAbbreviation: '', lawType: '대통령령', department: '', promulgationDate: '', promulgationNumber: '', enforcementDate: '', amendmentType: '', detailLink: 'https://www.law.go.kr/x' }],
+    } satisfies LawSearchResult);
+    vi.mocked(getLawDetail).mockResolvedValue({
+      lawId: '003058', lawNameKo: '근로기준법 시행령', lawType: '대통령령', department: '', promulgationDate: '', enforcementDate: '', articles: [],
+      appendices: [{ appendixNumber: '1', appendixTitle: '적용하는 법 규정', appendixContent: '제26조' }],
+    } satisfies LawDetail);
+    const { GET } = await importRoute();
+
+    const { data } = await (await GET(createRequest({ type: 'statute', id: '근로기준법 시행령', article: '별표1' }))).json();
+
+    expect(data).toMatchObject({ verified: true, articleNumber: '별표1', fullText: '적용하는 법 규정\n제26조' });
+    expect(decodeURIComponent(data.externalUrl)).toBe('https://www.law.go.kr/법령별표서식/(근로기준법 시행령,별표1)');
+  });
+
   it('필수 파라미터 누락 시 400 응답을 반환해야 한다', async () => {
     const { GET } = await importRoute();
     const request = createRequest({ type: 'statute' }); // id 누락

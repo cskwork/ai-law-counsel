@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatContainer } from '@/app/components/chat/ChatContainer';
 import { Sidebar } from '@/app/components/chat/Sidebar';
-import { Disclaimer } from '@/app/components/common/Disclaimer';
 import { HEADER_CONTROL_CLASS, SiteHeader } from '@/app/components/common/SiteHeader';
 import { StatusBoard } from '@/app/components/common/StatusBoard';
 import { useConversationHistory } from '@/app/hooks/useConversationHistory';
@@ -81,8 +80,7 @@ export function ChatApp({ draft = '' }: ChatAppProps) {
   const activeConversation = activeId ? history.load(activeId) : null;
 
   return (
-    <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-ground print:block print:h-auto print:overflow-visible">
-      <Disclaimer />
+    <div className="flex min-h-[100dvh] flex-col bg-ground print:block">
       <Sidebar
         conversations={history.conversations}
         activeId={activeId}
@@ -122,7 +120,7 @@ export function ChatApp({ draft = '' }: ChatAppProps) {
           이 브라우저에 대화를 저장하지 못했습니다. 화면을 닫기 전에 필요한 답변을 복사하거나 저장해 두세요.
         </p>
       )}
-      <main className="min-h-0 flex-1">
+      <main className="flex flex-1 flex-col">
         {history.ready && currentId && (
           <ChatContainer
             key={currentId}

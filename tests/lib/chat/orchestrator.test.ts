@@ -299,8 +299,8 @@ describe('orchestrateChat - 최종 답변 보장', () => {
     await orchestrateChat([{ role: 'user', content: '부당해고' }], () => undefined, deps);
 
     const second = snapshots[1];
-    const assistant = second.find((m) => m.role === 'assistant');
-    const tool = second.find((m) => m.role === 'tool');
+    const assistant = second.find((m) => m.tool_calls?.[0]?.id === 'call_a');
+    const tool = second.find((m) => m.tool_call_id === 'call_a');
     expect(assistant?.tool_calls?.[0]).toMatchObject({ id: 'call_a', function: { name: 'search_law' } });
     expect(tool?.tool_call_id).toBe('call_a');
     expect(second[0].content).toContain('오늘 날짜');
@@ -432,7 +432,7 @@ describe('orchestrateChat - 스트리밍 턴', () => {
     const deps: OrchestratorDeps = {
       tools: TEST_TOOLS,
       zaiComplete: vi.fn(),
-      executeTool: vi.fn(),
+      executeTool: vi.fn().mockResolvedValue('{"totalCount":0,"items":[]}'),
       zaiStreamTurn: streamTurns([
         [{ type: 'content', text: '이제 조문을 상세 조회하겠습니다.' }],
         [{ type: 'content', text: final }],
@@ -462,5 +462,73 @@ describe('orchestrateChat - 스트리밍 턴', () => {
       { type: 'content', content: '안녕하세요! 무엇을 도와드릴까요?' },
       { type: 'done' },
     ]);
+  });
+});
+
+describe('orchestrateChat - 미리 확인한 주제', () => {
+  const SEVERANCE = '아파트경비 3년일하고 지난달 그만뒀는대 퇴직금을 안줌니다 어디다전화 해야되나요';
+
+  it('퇴직금 질문은 LLM을 부르기 전에 정해 둔 조문을 읽고, 같은 내용을 지시문에 넣는다', async () => {
+    const deps = createMockDeps([{ content: '퇴직금은 14일 안에 받아야 합니다.' }]);
+    const order: string[] = [];
+    deps.executeTool = vi.fn(async (_name: string, args: string) => {
+      order.push(args);
+      return '{"lawNameKo":"근로자퇴직급여 보장법","articles":[{"articleNumber":"10","articleContent":"3년"}]}';
+    });
+    const complete = deps.zaiComplete;
+    let firstCall: ChatMessage[] = [];
+    deps.zaiComplete = vi.fn(async (messages: ChatMessage[], tools) => {
+      order.push('llm');
+      firstCall = messages.map((m) => ({ ...m }));
+      return complete(messages, tools);
+    });
+
+    await orchestrateChat([{ role: 'user', content: SEVERANCE }], () => undefined, deps);
+
+    expect(order[0]).toContain('근로자퇴직급여 보장법');
+    expect(order[order.length - 1]).toBe('llm');
+    expect(firstCall[0].content).toContain('시효가 멈추지 않습니다');
+    expect(firstCall.filter((m) => m.role === 'tool')).toHaveLength(2);
+  });
+
+  it('진정으로 시효가 중단된다는 답변은 스트리밍 도중에도 화면에 내보내지 않는다', async () => {
+    const answer = `## 대처 방법과 기한\n${'가'.repeat(300)}\n7. 민사소송을 검토하세요. 진정·소송을 내면 시효가 중단됩니다.\n8. 기한은 3년입니다.\n`;
+    const deps = createMockDeps([]);
+    deps.executeTool = vi.fn().mockResolvedValue('{"totalCount":0,"items":[]}');
+    deps.zaiStreamTurn = vi.fn().mockImplementation(async function* () {
+      for (const text of answer.match(/[\s\S]{1,7}/g) ?? []) yield { type: 'content', text };
+    });
+    const events: SSEEvent[] = [];
+
+    await orchestrateChat([{ role: 'user', content: SEVERANCE }], (e) => events.push(e), deps);
+
+    const shown = events.filter((e) => e.type === 'content').map((e) => e.content).join('');
+    expect(shown).not.toContain('시효가 중단됩니다');
+    expect(shown).toContain('진정이나 신고만으로는 시효가 멈추지 않으므로');
+    expect(shown).toContain('8. 기한은 3년입니다.');
+  });
+
+  it('한 턴의 도구는 기다리지 않고 함께 실행하되, 결과는 요청 순서대로 대화에 남긴다', async () => {
+    const deps = createMockDeps([
+      { toolCalls: [
+        { id: 'slow', name: 'search_law', arguments: '{"query":"느림"}' },
+        { id: 'fast', name: 'search_law', arguments: '{"query":"빠름"}' },
+      ] },
+      { content: '답변입니다.' },
+    ]);
+    let running = 0;
+    let most = 0;
+    deps.executeTool = vi.fn(async (_name: string, args: string) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, args.includes('느림') ? 15 : 1));
+      running--;
+      return '{"totalCount":0,"items":[]}';
+    });
+
+    await orchestrateChat([{ role: 'user', content: '질문' }], () => undefined, deps);
+
+    expect(most).toBe(2);
+    const second = (deps.zaiComplete as ReturnType<typeof vi.fn>).mock.calls[1][0] as ChatMessage[];
+    expect(second.filter((m) => m.role === 'tool').map((m) => m.tool_call_id)).toEqual(['slow', 'fast']);
   });
 });

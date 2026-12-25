@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useCallback } from 'react';
+import { CitationText } from './CitationText';
 import type { CitationResponse } from '@/lib/citation/types';
-import { formatArticleLabel } from '@/lib/law/article-number';
+import { formatProvisionLabel, parseAppendixNumber, splitAtParagraph } from '@/lib/law/article-number';
 
 interface CitationCardProps {
-  /** cite: 프로토콜 URL (예: cite:statute/민법/750) */
+  /** cite: 프로토콜 URL (예: cite:statute/민법/750, 항까지 적으면 cite:statute/민법/750/1) */
   citeUrl: string;
   /** 인용 표시 텍스트 */
   children: React.ReactNode;
@@ -26,14 +27,15 @@ async function parseCitationResponse(response: Response): Promise<CitationRespon
 }
 
 /** cite: URL에서 타입, ID, 조문번호를 파싱 */
-function parseCiteUrl(url: string): { type: string; id: string; article?: string } | null {
-  // 형식: cite:statute/법령명/조번호 또는 cite:precedent/판례번호
+function parseCiteUrl(url: string): { type: string; id: string; article?: string; paragraph?: number } | null {
+  // 형식: cite:statute/법령명/조번호(/항번호) 또는 cite:precedent/판례번호
   const parts = url.replace('cite:', '').split('/');
   if (parts.length < 2) return null;
   return {
     type: parts[0],
     id: decodeURIComponent(parts[1]),
     article: parts[2] ? decodeURIComponent(parts[2]) : undefined,
+    paragraph: parts[0] === 'statute' && Number(parts[3]) > 0 ? Number(parts[3]) : undefined,
   };
 }
 
@@ -43,7 +45,10 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<CitationResponse['data'] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const articleLabel = data?.articleNumber ? formatArticleLabel(data.articleNumber) : undefined;
+  const articleLabel = data?.articleNumber ? formatProvisionLabel(data.articleNumber) : undefined;
+
+  const paragraph = parseCiteUrl(citeUrl)?.paragraph;
+  const passage = data?.verified && paragraph ? splitAtParagraph(data.fullText, paragraph) : undefined;
 
   const handleClick = useCallback(async () => {
     if (expanded) {
@@ -101,7 +106,7 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
       </button>
 
       {expanded && (
-        <span className="my-3 block rounded-[4px] border border-rule bg-paper-2 p-4 text-sm not-prose animate-feed">
+        <span className="my-3 block rounded-[4px] border border-rule bg-paper-2 p-3.5 text-[0.95rem] font-normal not-prose sm:p-4 animate-feed">
           {loading && (
             <span className="flex items-center gap-2 text-ink-3" role="status">
               <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -122,6 +127,7 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
                 <span className="block font-sign text-[0.95rem] font-bold text-ink">
                   {data.name}
                   {articleLabel && ` ${articleLabel}`}
+                  {passage && ` 제${paragraph}항`}
                 </span>
                 {data.verified ? (
                   <span className="stamp animate-stamp inline-flex shrink-0 items-center gap-1 px-2 py-0.5 font-sign text-xs font-extrabold text-ok">
@@ -148,13 +154,16 @@ export function CitationCard({ citeUrl, children }: CitationCardProps) {
                   </span>
                 )}
               </span>
-              {/* 판결문은 수만 자가 될 수 있으므로 안에서 스크롤한다 */}
-              <span tabIndex={0} role="region" aria-label={`${data.name} 원문`} className="block max-h-80 overflow-y-auto whitespace-pre-wrap leading-relaxed text-ink-2 scrollbar-thin print:max-h-none print:overflow-visible">
-                {data.fullText}
-              </span>
+              {data.verified && paragraph && !passage && (
+                <span className="block text-sm text-warn">이 원문에는 제{paragraph}항 표시가 없습니다. 답변에 적힌 번호를 원문과 비교해 보세요.</span>
+              )}
+              {data.verified && data.articleNumber && parseAppendixNumber(data.articleNumber) && (
+                <span className="block text-sm text-ink-3">표를 글자로 옮겨 줄이 끊기거나 순서가 섞여 보일 수 있습니다. 표 모양은 아래 law.go.kr 원문에서 확인하세요.</span>
+              )}
+              <CitationText label={`${data.name} 원문`} text={data.fullText} passage={passage} />
               <span className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-dashed border-rule pt-2.5">
                 <span className="text-xs text-ink-3">
-                  AI 요약과 아래 공식 원문을 직접 대조하세요.
+                  답변이 이 원문과 맞는지 비교해 보세요.
                 </span>
                 <a
                   href={data.externalUrl}

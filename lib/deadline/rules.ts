@@ -107,7 +107,7 @@ export const DEADLINE_RULE_GROUPS: readonly DeadlineRuleGroup[] = [
         title: '퇴직 후 임금을 받아야 할 날',
         action: '퇴직 후 임금 지급 확인',
         triggerLabel: '퇴직한 날',
-        triggerHint: '회사가 이 날까지 남은 임금을 지급해야 합니다.',
+        triggerHint: '이 날부터 14일 안에 회사가 남은 임금을 지급해야 합니다.',
         period: { value: 14, unit: 'day' },
         lawName: '근로기준법',
         article: '36',

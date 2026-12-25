@@ -76,6 +76,8 @@ describe('ZaiClient', () => {
       // 요청 본문 검증
       const body = JSON.parse(options?.body as string);
       expect(body.model).toBe('glm-5.2');
+      // 생략하면 가장 느린 max로 처리된다
+      expect(body.reasoning_effort).toBe('high');
       expect(body.stream).toBe(false);
       expect(body.messages).toEqual(messages);
       expect(body.tools).toBeUndefined();

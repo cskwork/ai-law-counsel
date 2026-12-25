@@ -26,6 +26,8 @@ The model does not answer from memory: it autonomously calls legal-search tools 
 
 - Two screens. 질문하기 (`/`): suggested questions grouped as 법률 질문 / 문서 작성, entry to 기한 계산, free-text composer, document upload (PDF, DOCX, TXT, up to 4.5MB), streaming answer with visible tool-call progress (법령 검색, 판례 검색, ...), sources footer, inline citation cards.
 - 기한 계산 (`/deadlines`): pick one of 17 statutory periods, enter a date, get the last day with the counting steps, the quoted article and a calendar file. No model involved; the date stays in the browser.
+- For four topics where a wrong step costs a right (보증금, 퇴직금, 임금, 해고) a note checked against the official text appears before the model answers.
+- Statutes and hotline numbers written anywhere in an answer can be tapped (article text, phone call).
 - Answers can be copied, saved as text with their sources, or printed.
 - Conversation history lives only in the browser (localStorage, max 50), reachable from a slide-over list.
 - Adjustable reading size (A- / A+) persisted locally.

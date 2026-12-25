@@ -1,6 +1,6 @@
 import type { SearchParams } from '@/lib/law/client';
 import { createLawApiClient } from '@/lib/law/client';
-import { getLawArticles, normalizeArticleList } from '@/lib/law/get-law-detail';
+import { getLawArticles, normalizeAppendixList, normalizeArticleList } from '@/lib/law/get-law-detail';
 import { getPrecedentDetail } from '@/lib/law/get-precedent-detail';
 import { searchAdminRule } from '@/lib/law/search-admin-rule';
 import { searchLawWithFallback } from '@/lib/law/search-law';
@@ -64,7 +64,7 @@ export const LAW_TOOL_DEFINITIONS: ToolDefinition[] = [
     function: {
       name: 'get_law_detail',
       description:
-        '법령의 특정 조문 전문을 조회합니다. lawName(또는 lawId)과 articles(조문 번호 목록)를 함께 주세요. 예: {"lawName":"근로기준법","articles":["23","28"]}. articles를 비우면 조문 목차만 돌려줍니다.',
+        '법령의 특정 조문 전문을 조회합니다. lawName(또는 lawId)과 articles(조문 번호 목록)를 함께 주세요. 예: {"lawName":"근로기준법","articles":["23","28"]}. 법령 끝에 붙은 별표의 내용은 appendices(별표 번호)로 조회합니다. 예: {"lawName":"근로기준법 시행령","appendices":["1"]}. 둘 다 비우면 목차만 돌려줍니다.',
       parameters: {
         type: 'object',
         properties: {
@@ -80,6 +80,11 @@ export const LAW_TOOL_DEFINITIONS: ToolDefinition[] = [
             type: 'array',
             items: { type: 'string' },
             description: '조회할 조문 번호 목록, 최대 6개 (예: ["23", "28", "43의2"])',
+          },
+          appendices: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '조회할 별표 번호 목록 (예: ["1"]). 조문이 "별표 1과 같다"고 하면 별표까지 조회하세요.',
           },
         },
       },
@@ -185,6 +190,7 @@ export async function executeLawToolCall(
         lawId: args.lawId === undefined || args.lawId === null ? undefined : String(args.lawId),
         lawName: typeof args.lawName === 'string' ? args.lawName : undefined,
         articles: normalizeArticleList(args.articles ?? args.article),
+        appendices: normalizeAppendixList(args.appendices ?? args.appendix),
       }));
     case 'search_precedent':
       return JSON.stringify(await searchPrecedentWithFallback(
