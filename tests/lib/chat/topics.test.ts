@@ -82,8 +82,13 @@ describe('findTopics', () => {
     const [dismissal] = findTopics('직원 4명인 회사에서 갑자기 해고당했습니다');
     const method = dismissal.points.find((point) => point.includes('cite:statute/근로기준법 시행령/7의2'));
     expect(method).toContain('회사가 문을 연 날 가운데 직원이 5명 이상이던 날이 절반을 넘으면');
-    expect(method).toMatch(/주휴일[^.]*뺍니다\(\[대법원 2020도16228\]/);
-    expect(dismissal.points.join('\n')).toMatch(/해고된 본인[^.]*직원 수에 넣습니다/);
+    const points = dismissal.points.join('\n');
+    // 요일별로 쉬는 정규 직원까지 나온 날에만 세면 5명 이상인 곳을 5명 미만으로 잘못 안내한다
+    expect(points).toMatch(/며칠만 일하기로 한 아르바이트생은 나온 날에만 셉니다/);
+    expect(points).toMatch(/직원마다 쉬는 요일이 다르거나[^\n]*1350/);
+    expect(points).toMatch(/휴직이나 병가 중인 직원은 셉니다\(\[고용노동부 답변\]\(https:\/\/www\.moel\.go\.kr\//);
+    expect(points).toMatch(/주휴일[^.]*빼고 셉니다\(\[대법원 2020도16228\]/);
+    expect(points).toMatch(/해고된 본인[^.]*셉니다/);
     expect(dismissal.reads).toContainEqual({ tool: 'get_precedent_detail', args: { precedentId: '235109' } });
     expect(dismissal.reads.flatMap((read) => read.args.articles ?? [])).toContain('7의2');
     expect(buildSystemPrompt(new Date('2026-12-25T00:00:00Z'), [dismissal])).toContain(method);
